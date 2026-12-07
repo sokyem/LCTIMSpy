@@ -10,9 +10,9 @@ import { create } from "zustand";
 
 import { api, ApiError } from "../api/client";
 import { useStore } from "../store";
-import { applyOps } from "./ops";
+import { applyOps, touchedPeaksets } from "./ops";
 import type { DocStatus, EditResponse, Op, PrecursorRow, Project } from "./types";
-import { ancestors, type OpenState } from "./tree";
+import { ancestors, nodeContext, type OpenState } from "./tree";
 
 export interface Selection {
   /** A tree node: group, molecule, precursor or transition id. */
@@ -91,7 +91,7 @@ export const useDoc = create<DocState>()((set, get) => ({
         status: statusOf(status, CLOSED),
         project,
         loaded: true,
-        ...(sameDoc ? {} : { selection: initialSelection(project), open: {}, results: null }),
+        ...(sameDoc ? { selection: keepSelection(prev.selection, project) } : { selection: initialSelection(project), open: {}, results: null }),
       });
       void get().loadResults();
     } catch (e) {
@@ -130,9 +130,10 @@ export const useDoc = create<DocState>()((set, get) => ({
   applyResponse: (r) => {
     const { status, project } = get();
     const next = statusOf(r, status);
+    if (project && r.ops?.length) reintegrate(touchedPeaksets(project, r.ops));
     if (project && r.ops && r.rev === status.rev + 1) {
       const patched = applyOps(project, r.ops);
-      set({ status: next, project: patched ?? project });
+      set((st) => ({ status: next, project: patched ?? project, selection: keepSelection(st.selection, patched ?? project) }));
       if (!patched) void get().load();
       else void get().loadResults();
     } else if (r.rev !== status.rev) {
@@ -197,6 +198,33 @@ export const useDoc = create<DocState>()((set, get) => ({
     }, 150);
   },
 }));
+
+/**
+ * Integrate the peak sets an edit, undo or redo touched, if their results are now
+ * out of date (the server checks). New results arrive as a project_results event.
+ */
+function reintegrate(keys: string[]): void {
+  if (!keys.length) return;
+  api
+    .post<{ deferred?: number }>("/quant/integrate", { scope: { keys }, stale_only: true })
+    .then((r) => {
+      if (r.deferred)
+        useStore.getState().notify("ok", `${r.deferred} peak sets changed: press Integrate to update their results.`);
+    })
+    .catch((e) => {
+      if (!(e instanceof ApiError && e.status === 409)) notifyErr(e);
+    });
+}
+
+/** The selection, with anything no longer in the document replaced by the defaults. */
+export function keepSelection(sel: Selection, project: Project | null): Selection {
+  if (!project) return sel;
+  const init = initialSelection(project);
+  const nodeOk = sel.nodeId != null && nodeContext(project, sel.nodeId) != null;
+  const repOk = sel.replicateId != null && project.replicates.some((r) => r.id === sel.replicateId);
+  if (nodeOk && repOk) return sel;
+  return { nodeId: nodeOk ? sel.nodeId : init.nodeId, replicateId: repOk ? sel.replicateId : init.replicateId, peakId: sel.peakId };
+}
 
 function initialSelection(project: Project | null): Selection {
   const g = project?.groups[0];

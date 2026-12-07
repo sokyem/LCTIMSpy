@@ -196,6 +196,16 @@ def test_parse_targets_csv_and_insert_into_a_project(tmp_path):
     assert len(svc.project.groups) == 1
 
 
+def test_csv_targets_carry_expected_rt_and_mobility():
+    csv = ("name,mz,charge,group,isomer_label,rt,im\n"
+           "A,500.25,2,c1,A,12.3,0.91\nB,500.25,2,c1,B,12.9,\nC,600,2,,,x,\n")
+    r = parse_targets(csv, format="csv", group_isomers=False)
+    (g,) = r.groups
+    a, b = g["molecules"]
+    assert a["expected_rt"] == 12.3 and a["precursors"][0]["expected_im"] == 0.91
+    assert b["expected_rt"] == 12.9 and b["precursors"][0]["expected_im"] is None
+    assert [e["line"] for e in r.errors] == [4]
+
 def test_peakset_keys_follow_replicates_and_charges():
     from LCTIMSpy.core.quant import keys_for
 

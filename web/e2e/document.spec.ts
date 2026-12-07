@@ -12,6 +12,7 @@ test("project view: tree, tiles, pick peaks, results, undo, add targets, save", 
   const errors: string[] = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("response", (r) => r.status() >= 400 && r.url().includes("/api/") && errors.push(`${r.status()} ${r.request().method()} ${r.url()}`));
 
   await page.goto("/?token=e2e");
   await page.getByRole("button", { name: /^Project/ }).click();
@@ -38,7 +39,7 @@ test("project view: tree, tiles, pick peaks, results, undo, add targets, save", 
   await tree.getByRole("treeitem").filter({ hasText: "HLVDEPQNLIK2 isomers" }).click();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  await expect(page.locator(".pane-title")).toHaveText("HLVDEPQNLIK · 653.3617 2+");
+  await expect(page.getByRole("tabpanel", { name: "Chromatograms" }).locator(".pane-title")).toHaveText("HLVDEPQNLIK · 653.3617 2+");
   await page.keyboard.press("ArrowRight");
   await expect(tree.getByRole("treeitem", { name: /M\+2/ })).toBeVisible();
   await page.keyboard.press("Alt+ArrowRight");

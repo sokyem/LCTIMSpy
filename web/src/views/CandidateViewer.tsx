@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { api, type CandidateDetail, type Criterion, type DiscoveryCandidate } from "../api/client";
 import { Plot } from "../components/Plot";
+import { addCandidateToProject } from "../doc/actions";
 import { Banner } from "../components/ui";
 import { fmtMz } from "../lib/format";
 import { SERIES_DARK, SERIES_LIGHT } from "../lib/palette";
@@ -388,37 +389,34 @@ function Handoff({ c, runId }: { c: DiscoveryCandidate; runId: string }) {
   const ready = !!c.species_b;
 
   const go = () => {
-    const st = useStore.getState();
     const src = run.data?.meta.dataset.source_path;
     const ds = Object.values(datasets).find((d) => d.path === src || d.local_path === src);
-    if (ds) {
-      st.toggleSelected(ds.id, true);
-      st.setActiveSample(ds.id);
-    }
     const species = [c.species_a, c.species_b!];
-    const warning = st.handoffToLocalization(
-      [{ mz: c.mono_mz, label: `precursor ${c.charge}+` }],
-      species.map((s) => ({ start: Math.round(s.rt_start * 100) / 100, end: Math.round(s.rt_end * 100) / 100 })),
-      sequence,
-      [1, 2],
-    );
-    if (!ds) st.notify("err", "The run's dataset is no longer registered; select it on the Datasets screen.");
-    else if (warning) st.notify("err", warning);
-    else st.notify("ok", "Candidate sent to localization: compute fragments on the Targets screen");
+    const label = sequence || `m/z ${c.mono_mz.toFixed(4)}`;
+    void addCandidateToProject(
+      {
+        label: `${label} ${c.charge}+ #${c.candidate_id}`, mz: c.mono_mz, charge: c.charge,
+        sequence: sequence && !modified ? sequence : null,
+        species: species.map((s, i) => ({ name: i === 0 ? "A" : "B", rt: s.rt_apex, im: s.mobility })),
+      },
+      ds?.id ?? null,
+    ).then((ok) => {
+      if (ok && !ds) useStore.getState().notify("err", "The run's dataset is no longer registered: add it to the project as a replicate.");
+    });
   };
 
   return (
     <div className="row" style={{ gap: 10, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <button className="btn btn-primary" disabled={!ready} onClick={go}>
-        <ArrowRightLeft size={14} aria-hidden /> Localize with CID-TIMS
+        <ArrowRightLeft size={14} aria-hidden /> Add to project
       </button>
       <span className="muted" style={{ fontSize: 13, flex: 1 }}>
         {ready
-          ? `Sets two RT windows (species A and B), the precursor target${sequence ? ` and the peptide ${sequence}` : ""}, then opens the localization workflow.`
+          ? `Adds species A and B as an isomer pair${sequence ? ` of ${sequence}` : ""} (with their RT and 1/K0) to the open project, adds this run as a replicate and picks their peaks.`
           : "Localization needs two observed species."}
         {ready && c.species_b && c.species_a.rt_peak === c.species_b.rt_peak &&
-          " Both species elute in the same RT window, so the two windows coincide; tell them apart by mobility."}
-        {ready && modified && " The fragment calculator uses the unmodified sequence; add modified fragment m/z by hand."}
+          " Both species co-elute: give each a 1/K0 box in the RT × 1/K0 pane."}
+        {ready && modified && " The sequence is modified, so the pair is added by m/z."}
       </span>
     </div>
   );

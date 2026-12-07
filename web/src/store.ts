@@ -6,7 +6,7 @@ import { freeSlot, MAX_WINDOWS } from "./lib/palette";
 import type { RtWindow } from "./lib/relayout";
 import { type ExcludeKey, toggleKey } from "./lib/workspace";
 
-export type View = "document" | "datasets" | "targets" | "workspace" | "settings" | "discovery";
+export type View = "document" | "datasets" | "settings" | "discovery";
 export type SmoothMethod = "none" | "savgol" | "gaussian";
 
 /** How the workspace draws things. Display only: never changes a number in the results. */
@@ -154,9 +154,6 @@ interface State extends Session {
   loadSession: (s: Session) => void;
   bumpDiscovery: (runId?: string | null) => void;
   setDiscoveryRun: (runId: string | null) => void;
-  /** Hand a discovery candidate to the CID-TIMS localization workflow. */
-  handoffToLocalization: (targets: { mz: number; label: string | null }[], windows: RtWindow[],
-                          peptide: string, charges: number[]) => string | null;
 }
 
 const LIMIT_MSG = "At most 8 targets can be plotted at once (one colour each). Disable one first.";
@@ -302,13 +299,6 @@ export const useStore = create<State>()(
       bumpDiscovery: (runId) =>
         set((s) => ({ discoveryVersion: s.discoveryVersion + 1, discoveryRun: runId ?? s.discoveryRun })),
       setDiscoveryRun: (discoveryRun) => set({ discoveryRun }),
-      handoffToLocalization: (targets, windows, peptide, charges) => {
-        set({ targets: [], windows: windows.slice(0, MAX_WINDOWS), armed: null,
-              peptide: { sequence: peptide, charges } });
-        const warning = get().addTargets(targets);
-        set({ view: "targets" });
-        return warning;
-      },
       loadSession: (session) =>
         set({
           ...emptySession(),
@@ -324,8 +314,8 @@ export const useStore = create<State>()(
       storage: createJSONStorage(() => safeStorage),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Omit<Partial<State>, "view"> & { view?: string };
-        // Sessions saved before the workspace replaced the RT-windows and Results pages.
-        const view = p.view === "windows" || p.view === "results" ? "workspace" : p.view;
+        // The step-by-step pages (targets, RT windows, workspace) became the project view.
+        const view = ["windows", "results", "targets", "workspace"].includes(p.view ?? "") ? "document" : p.view;
         return {
           ...current,
           ...p,

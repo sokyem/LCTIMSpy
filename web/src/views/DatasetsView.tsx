@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api, ApiError, type Dataset, type Job } from "../api/client";
 import { FsBrowser } from "../components/FsBrowser";
+import { addReplicatesToProject } from "../doc/actions";
 import { Banner, Empty } from "../components/ui";
 import { fmtBytes, fmtRt } from "../lib/format";
 import { useStore } from "../store";
@@ -16,7 +17,6 @@ export function DatasetsView() {
   const caps = useStore((s) => s.caps);
   const toggleSelected = useStore((s) => s.toggleSelected);
   const notify = useStore((s) => s.notify);
-  const setView = useStore((s) => s.setView);
   const [adding, setAdding] = useState(false);
 
   const list = Object.values(datasets).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -223,8 +223,10 @@ export function DatasetsView() {
             {selected.length > ready && ` · ${selected.length - ready} still need extraction`}
           </span>
           <span className="spacer" />
-          <button className="btn btn-primary" disabled={ready === 0} onClick={() => setView("targets")}>
-            Next: choose targets
+          <button className="btn btn-primary" disabled={ready === 0}
+                  title="Add the selected, extracted runs to the open project as replicates (a new project if none is open)"
+                  onClick={() => void addReplicatesToProject(list.filter((d) => selected.includes(d.id) && d.cache.status === "cached").map((d) => d.id))}>
+            Next: add to project
           </button>
         </div>
       )}

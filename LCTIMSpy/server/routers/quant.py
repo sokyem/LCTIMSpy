@@ -27,7 +27,7 @@ from ...core.quant import keys_for, load_peakset, precursor_table
 from ...core.quant.integrate import ms1_transitions, quant_transitions
 from ...core.transforms import lttb_downsample
 from ..app import AppState, get_state, not_found
-from ..schemas import JobOut, records
+from ..schemas import JobOut, json_safe, records
 
 router = APIRouter(tags=["quant"])
 
@@ -38,10 +38,13 @@ class Scope(BaseModel):
     group_ids: list[str] | None = None
     precursor_ids: list[str] | None = None
     replicate_ids: list[str] | None = None
+    keys: list[str] | None = None      # explicit peak set keys (instead of the above)
 
 
 class QuantRunIn(BaseModel):
     scope: Scope = Scope()
+    # Only the peak sets whose results no longer match their peaks (after an edit).
+    stale_only: bool = False
 
 
 class IntegrateJobIn(BaseModel):
@@ -106,7 +109,13 @@ def _replicates(state: AppState, project, ids):
 
 
 def _keys(project, scope: Scope) -> list[str]:
+    if scope.keys is not None:
+        return [k for k in dict.fromkeys(scope.keys) if k in project.peaksets]
     return keys_for(project, scope.group_ids, scope.precursor_ids, scope.replicate_ids)
+
+
+# Peak sets integrated in the request itself; more go to a worker job (/jobs/integrate).
+MAX_INLINE = 400
 
 
 PIVOT_INDEX = ["group", "molecule", "isomer_label", "precursor_id", "charge", "adduct", "mz"]
@@ -148,7 +157,7 @@ def quant_chromatograms(precursor_id: str, body: TracesIn, state: AppState = Dep
                "peaks": [asdict(k) for k in peaks], "traces": [], "results": []}
         res = fresh.get(key)
         if res:
-            rep["results"] = [x for x in res["precursors"] if x["precursor_id"] == p.id]
+            rep["results"] = json_safe([x for x in res["precursors"] if x["precursor_id"] == p.id])
         if entry is not None:
             data = load_peakset(state.cache, entry, project, key)
             box = next(((k.im_start, k.im_end) for k in peaks
@@ -253,8 +262,8 @@ def quant_isotopes(precursor_id: str, body: MobilogramsQIn, state: AppState = De
         for pr in res["precursors"]:
             if pr["precursor_id"] != p.id:
                 continue
-            areas = {x["transition_id"]: x["area"] for x in res["transitions"] if x["peak_id"] == pr["peak_id"]}
-            out.append({"replicate_id": r.id, "peak_id": pr["peak_id"], "idotp": pr["idotp"],
+            areas = {x["transition_id"]: json_safe(x["area"]) for x in res["transitions"] if x["peak_id"] == pr["peak_id"]}
+            out.append({"replicate_id": r.id, "peak_id": pr["peak_id"], "idotp": json_safe(pr["idotp"]),
                         "observed": [{"isotope": t.isotope, "transition_id": t.id, "area": areas.get(t.id)}
                                      for t in iso]})
     return {"precursor_id": p.id, "labels": [t.label for t in iso], "expected": expected[:len(iso)],
@@ -272,8 +281,21 @@ def quant_autopick(body: QuantRunIn, state: AppState = Depends(get_state)):
 
 @router.post("/quant/integrate")
 def quant_integrate(body: QuantRunIn, state: AppState = Depends(get_state)):
+    """Integrate the current peaks of a few peak sets in this process.
+
+    With ``stale_only`` only those whose results are missing or out of date
+    (the client sends the peak sets an edit, undo or redo touched).
+    """
     project = state.projects.require()
-    return state.projects.quantify(_keys(project, body.scope), pick=False)
+    keys = _keys(project, body.scope)
+    if body.stale_only:
+        keys = state.projects.stale_keys(keys)
+    if len(keys) > MAX_INLINE:
+        return {"rev": state.projects.rev, "picked": 0, "integrated": 0, "skipped": [],
+                "ops": [], "deferred": len(keys)}
+    if not keys:
+        return {"rev": state.projects.rev, "picked": 0, "integrated": 0, "skipped": [], "ops": []}
+    return state.projects.quantify(keys, pick=False)
 
 
 @router.post("/jobs/integrate", response_model=JobOut, status_code=202)

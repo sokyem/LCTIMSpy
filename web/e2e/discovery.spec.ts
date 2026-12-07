@@ -6,11 +6,12 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
 }
 
-test("untargeted discovery, candidate viewer and hand-off to localization", async ({ page }) => {
+test("untargeted discovery, candidate viewer and hand-off to the project", async ({ page }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("response", (r) => r.status() >= 400 && r.url().includes("/api/") && errors.push(`${r.status()} ${r.request().method()} ${r.url()}`));
 
   await page.goto("/?token=e2e");
   const datasets = (await (await page.request.get("/api/datasets")).json()) as { name: string; path: string }[];
@@ -67,13 +68,24 @@ test("untargeted discovery, candidate viewer and hand-off to localization", asyn
     await page.setViewportSize({ width: 1440, height: 900 });
   }
 
-  // Hand-off: two RT windows, the precursor and the peptide land in the localization workflow.
-  await viewer.getByRole("button", { name: "Localize with CID-TIMS" }).click();
-  await expect(page.getByRole("heading", { name: "Targets", exact: true })).toBeVisible();
-  await expect(page.getByPlaceholder("SPQLEDEAKELQ(-0.98)")).not.toHaveValue("");
-  await expect(page.locator('input[value^="precursor "]')).toHaveCount(1);
-  const windows = await page.evaluate(() => JSON.parse(localStorage.getItem("lctimspy-session") ?? "{}").state?.windows?.length);
-  expect(windows).toBe(2);
+  // Hand-off: the two species become an isomer pair in the open project, with this run as a
+  // replicate and their peaks picked.
+  await viewer.getByRole("button", { name: "Add to project" }).click();
+  const tree = page.getByRole("tree", { name: "Targets" });
+  await expect(tree.getByRole("treeitem").filter({ hasText: /#\d+/ })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Replicates" }).locator("tr.sel")).toBeVisible();
+  await expect(page.locator(".plot-tiles .annotation-text").filter({ hasText: /^A / }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Undo Auto-pick/ })).toBeEnabled();
+  // Leave the demo project as it was for the next tests.
+  const undo = page.locator('[aria-label^="Undo"]').first();
+  for (let i = 0; i < 6 && (await undo.isEnabled()); i++) {
+    const label = await undo.getAttribute("aria-label");
+    // Let the panes finish loading what is shown, so no request outlives the target it asks about.
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => undo.getAttribute("aria-label")).not.toBe(label);
+  }
+  await expect(undo).toBeDisabled();
 
   expect(errors).toEqual([]);
 });

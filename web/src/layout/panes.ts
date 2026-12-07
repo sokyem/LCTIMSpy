@@ -2,8 +2,15 @@ import type { DockviewApi } from "dockview-react";
 import type { FunctionComponent } from "react";
 
 import { ChromatogramTilesPane } from "../panes/ChromatogramTiles";
+import { IsomerSummaryPane } from "../panes/IsomerSummary";
+import { IsotopesPane } from "../panes/Isotopes";
+import { MobilogramPane } from "../panes/Mobilogram";
+import { MzMobilityMapPane } from "../panes/MzMobilityMap";
+import { PeakMapPane } from "../panes/PeakMap";
+import { ReplicateComparisonPane } from "../panes/ReplicateComparison";
 import { ReplicatesPane } from "../panes/Replicates";
 import { ResultsGridPane } from "../panes/ResultsGrid";
+import { SpectrumPane } from "../panes/Spectrum";
 import { TargetTreePane } from "../panes/TargetTree";
 
 export interface PaneDef {
@@ -17,22 +24,43 @@ export const PANES: PaneDef[] = [
   { id: "targets", title: "Targets", component: TargetTreePane },
   { id: "replicates", title: "Replicates", component: ReplicatesPane },
   { id: "chromatograms", title: "Chromatograms", component: ChromatogramTilesPane },
+  { id: "peakmap", title: "RT × 1/K0", component: PeakMapPane },
+  { id: "mobilogram", title: "Mobilogram", component: MobilogramPane },
+  { id: "isotopes", title: "Isotopes", component: IsotopesPane },
+  { id: "spectrum", title: "Spectrum", component: SpectrumPane },
+  { id: "mzmap", title: "m/z × 1/K0", component: MzMobilityMapPane },
+  { id: "compare", title: "Replicate comparison", component: ReplicateComparisonPane },
+  { id: "isomers", title: "Isomers", component: IsomerSummaryPane },
   { id: "results", title: "Results", component: ResultsGridPane },
 ];
 
-export const LAYOUT_KEY = "lctimspy-layout-v1";
+// v2: phase 4 panes (a v1 layout would hide them).
+export const LAYOUT_KEY = "lctimspy-layout-v2";
 
-/** Targets and replicates on the left, chromatograms in the middle, results below. */
+const add = (api: DockviewApi, id: string, position?: { referencePanel: string; direction: "left" | "right" | "above" | "below" | "within" },
+             size?: { initialWidth?: number; initialHeight?: number }) => {
+  const def = PANES.find((p) => p.id === id)!;
+  api.addPanel({ id, component: id, title: def.title, ...(position ? { position } : {}), ...size });
+};
+
+/**
+ * Targets and replicates on the left; chromatograms in the middle with the
+ * results below; the selected peak's mobility views on the right.
+ */
 export function defaultLayout(api: DockviewApi): void {
   api.clear();
-  api.addPanel({ id: "chromatograms", component: "chromatograms", title: "Chromatograms" });
-  api.addPanel({ id: "targets", component: "targets", title: "Targets",
-                 position: { referencePanel: "chromatograms", direction: "left" }, initialWidth: 320 });
-  api.addPanel({ id: "replicates", component: "replicates", title: "Replicates",
-                 position: { referencePanel: "targets", direction: "below" }, initialHeight: 240 });
-  api.addPanel({ id: "results", component: "results", title: "Results",
-                 position: { referencePanel: "chromatograms", direction: "below" }, initialHeight: 260 });
-  api.getPanel("chromatograms")?.api.setActive();
+  add(api, "chromatograms");
+  add(api, "compare", { referencePanel: "chromatograms", direction: "within" });
+  add(api, "targets", { referencePanel: "chromatograms", direction: "left" }, { initialWidth: 300 });
+  add(api, "replicates", { referencePanel: "targets", direction: "below" }, { initialHeight: 240 });
+  add(api, "peakmap", { referencePanel: "chromatograms", direction: "right" }, { initialWidth: 400 });
+  add(api, "mzmap", { referencePanel: "peakmap", direction: "within" });
+  add(api, "mobilogram", { referencePanel: "peakmap", direction: "below" });
+  add(api, "isotopes", { referencePanel: "mobilogram", direction: "within" });
+  add(api, "spectrum", { referencePanel: "mobilogram", direction: "within" });
+  add(api, "results", { referencePanel: "chromatograms", direction: "below" }, { initialHeight: 240 });
+  add(api, "isomers", { referencePanel: "results", direction: "within" });
+  for (const id of ["chromatograms", "peakmap", "mobilogram", "results"]) api.getPanel(id)?.api.setActive();
 }
 
 /** Show a pane: focus it if it is open, else add it as a tab next to the active one. */

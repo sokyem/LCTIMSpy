@@ -135,3 +135,28 @@ export function applyOps(project: Project, ops: Op[]): Project | null {
   }
   return next;
 }
+
+/**
+ * The peak sets ``ops`` change directly (peaks moved, added, removed or replaced),
+ * looked up in the document as it was before them. Their results go stale, so the
+ * client asks for them to be integrated again. Changes that reach every peak set
+ * (settings, masses) are left to an explicit Integrate.
+ */
+export function touchedPeaksets(before: Project, ops: Op[]): string[] {
+  const keyOfPeak = new Map<string, string>();
+  for (const [key, peaks] of Object.entries(before.peaksets)) for (const k of peaks) keyOfPeak.set(k.id, key);
+  const out = new Set<string>();
+  for (const op of ops) {
+    if (op.op === "set_peaks") out.add(op.key);
+    else if (op.op === "insert" && op.kind === "peak" && op.parent) out.add(op.parent);
+    else if ((op.op === "set" || op.op === "remove") && keyOfPeak.has(op.id)) out.add(keyOfPeak.get(op.id)!);
+  }
+  return [...out];
+}
+
+/** A new random id with the server's prefixes (``k_`` for a peak). */
+export function newId(prefix: string): string {
+  const b = new Uint8Array(5);
+  crypto.getRandomValues(b);
+  return `${prefix}_${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
+}

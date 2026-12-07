@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const SHOTS = process.env.SHOT_DIR;
 
@@ -6,10 +6,30 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
 }
 
-test("full isomer workflow in the browser", async ({ page }) => {
+/** Fire a Plotly event on a plot, as a mouse gesture would. */
+const emit = (loc: Locator, name: string, payload: object) =>
+  loc.evaluate((el, [n, p]) => (el as unknown as { emit: (n: string, p: object) => void }).emit(n as string, p as object), [name, payload]);
+
+interface Pk { id: string; molecule_id: string; rt_start: number; rt_end: number; im_start: number | null; source: string; excluded: boolean }
+
+/** The project's peaks of one isomer (by isomer label), in replicate order. */
+async function peaksOf(page: Page, label: string): Promise<Pk[]> {
+  const doc = await (await page.request.get("/api/project")).json();
+  const mol = doc.project.groups.flatMap((g: { molecules: { id: string; isomer_label: string }[] }) => g.molecules)
+    .find((m: { isomer_label: string }) => m.isomer_label === label);
+  return doc.project.replicates.flatMap((r: { id: string }) =>
+    Object.entries(doc.project.peaksets as Record<string, Pk[]>)
+      .filter(([k]) => k.endsWith(`|${r.id}`))
+      .flatMap(([, peaks]) => peaks.filter((k) => k.molecule_id === mol.id)));
+}
+
+// From registered runs to an isomer comparison: datasets -> project -> targets ->
+// picked peaks -> edited bounds, an exclusion, a 1/K0 box -> statistics and export.
+test("isomer workflow in a project", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("response", (r) => r.status() >= 400 && r.url().includes("/api/") && errors.push(`${r.status()} ${r.request().method()} ${r.url()}`));
 
   // Without the session cookie the API refuses; opening the printed URL
   // authenticates and strips the token from the address bar.
@@ -17,174 +37,108 @@ test("full isomer workflow in the browser", async ({ page }) => {
   await page.goto("/?token=e2e");
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/(\?v=\w+)?$/);
 
-  // ---- 1. datasets
+  // ---- a new, empty project
+  await page.getByRole("button", { name: /^Project/ }).click();
+  await page.getByRole("toolbar", { name: "Project" }).getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Workflow");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("toolbar", { name: "Project" })).toContainText("Workflow");
+
+  // ---- datasets: three extracted replicates become the project's runs
+  await page.getByRole("button", { name: /^Datasets/ }).click();
   await expect(page.getByRole("heading", { name: "Datasets" })).toBeVisible();
   await expect(page.getByText("Extracted", { exact: true })).toHaveCount(10); // 3 replicates + PASEF discovery run + 6 study runs
   await expect(page.getByText("Not extracted")).toHaveCount(1);
   for (const name of ["RH5956", "RH5957", "RH5958"]) await page.getByLabel(`Analyse ${name}`).check();
   await expect(page.getByText("3 selected · 3 ready to analyse")).toBeVisible();
-  await shot(page, "1-datasets-light");
-  await page.getByRole("button", { name: "Next: choose targets" }).click();
+  await shot(page, "1-datasets");
+  await page.getByRole("button", { name: "Next: add to project" }).click();
+  await expect(page.getByText("3 replicates · 1 conditions")).toBeVisible();
 
-  // ---- 2. targets
-  await expect(page.getByRole("heading", { name: "Targets", exact: true })).toBeVisible();
-  await page.getByPlaceholder("500.25, 700.40").fill("500.25, 700.40");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText("2 of 8 plotted")).toBeVisible();
-  await page.getByPlaceholder("SPQLEDEAKELQ(-0.98)").fill("SPQLEDEAKELQ");
-  await page.getByRole("button", { name: "Calculate" }).click();
-  await expect(page.getByRole("cell", { name: "b1 (1+)", exact: true })).toBeVisible();
-  await shot(page, "2-targets-light");
-  await page.getByRole("button", { name: "Next: open workspace" }).click();
+  // ---- targets: the isomer pair of fragment m/z 500.25, A eluting before B
+  await page.getByRole("button", { name: "Add targets" }).first().click();
+  await page.getByLabel("Format").selectOption("csv");
+  await page.getByRole("spinbutton", { name: "Isotopes" }).fill("1");
+  await page.getByLabel("Targets to add").fill("name,mz,charge,group,isomer_label,rt\nA,500.25,1,frag,A,0.40\nB,500.25,1,frag,B,0.80");
+  await expect(page.getByText("1 groups · 2 precursors")).toBeVisible();
+  await page.getByRole("button", { name: "Add 1" }).click();
+  const tree = page.getByRole("tree", { name: "Targets" });
+  await expect(tree.getByRole("treeitem").filter({ hasText: "frag2 isomers" })).toBeVisible();
 
-  // ---- 3. workspace: every plot on one screen; two peaks are detected automatically
-  await expect(page.getByRole("heading", { name: "Analysis workspace" })).toBeVisible();
-  const eic = page.locator(".plot-ws-eic");
-  await expect(eic.locator(".scatterlayer .trace")).toHaveCount(6); // 3 samples x 2 targets
-  const w1start = page.getByLabel("W1 start (min)");
-  const w2start = page.getByLabel("W2 start (min)");
-  await expect.poll(async () => Number(await w1start.inputValue())).toBeGreaterThan(0.3);
-  expect(Number(await w1start.inputValue())).toBeLessThan(0.4);
-  expect(Number(await w2start.inputValue())).toBeGreaterThan(0.7);
-  const mob = page.locator('[aria-labelledby="ws-mob-h"] .plot');
+  // ---- pick peaks: one band per isomer per replicate, where the isomers elute
+  await page.getByRole("button", { name: "Pick peaks" }).click();
+  const tiles = page.locator(".plot-tiles");
+  await expect(tiles.locator(".annotation-text").filter({ hasText: /^B \d/ })).toHaveCount(3, { timeout: 45_000 });
+  const a = await peaksOf(page, "A");
+  const b = await peaksOf(page, "B");
+  expect(a).toHaveLength(3);
+  for (const k of a) expect((k.rt_start + k.rt_end) / 2).toBeGreaterThan(0.3), expect((k.rt_start + k.rt_end) / 2).toBeLessThan(0.5);
+  for (const k of b) expect((k.rt_start + k.rt_end) / 2).toBeGreaterThan(0.7), expect((k.rt_start + k.rt_end) / 2).toBeLessThan(0.9);
+  await shot(page, "2-picked");
+
+  // ---- statistics: the pair is separated in RT (and B is more mobile)
+  const isoTab = page.locator(".dv-tab").filter({ hasText: "Isomers" });
+  await isoTab.click();
+  const pairs = page.getByRole("table", { name: "Isomer pairs" });
+  await expect(pairs.locator("tbody tr")).toHaveCount(1);
+  await expect(pairs.locator("tbody tr").first()).toContainText(/RT and 1\/K0|RT/);
+  await expect(pairs.locator("tbody tr td").nth(3)).toHaveText("3");
+
+  // ---- dragging a band edge (what Plotly emits) moves that bound; the peak becomes manual
+  const shapes = await tiles.evaluate((el) => (el as unknown as { layout: { shapes: { x0: number; x1: number }[] } }).layout.shapes.map((s) => [s.x0, s.x1]));
+  const idx = shapes.findIndex(([x0, x1]) => Math.abs(x0 - a[0].rt_start) < 1e-6 && Math.abs(x1 - a[0].rt_end) < 1e-6);
+  expect(idx).toBeGreaterThanOrEqual(0);
+  const newEnd = Math.round((a[0].rt_end + 0.03) * 1000) / 1000;
+  await emit(tiles, "plotly_relayout", { [`shapes[${idx}].x1`]: newEnd });
+  const bar = page.getByRole("toolbar", { name: "Selected peak" });
+  await expect(bar).toContainText(newEnd.toFixed(3));
+  await expect(bar).toContainText("manual");
+  await expect.poll(async () => (await peaksOf(page, "A"))[0].rt_end).toBeCloseTo(newEnd, 4);
+  // Undo puts it back, auto-picked; redo moves it again.
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await peaksOf(page, "A"))[0].source).toBe("auto");
+  await page.keyboard.press("Control+y");
+  await expect.poll(async () => (await peaksOf(page, "A"))[0].rt_end).toBeCloseTo(newEnd, 4);
+
+  // ---- leaving a peak out of the statistics
+  await bar.getByRole("button", { name: "Exclude" }).click();
+  await expect(tiles.locator(".annotation-text").filter({ hasText: "excluded" })).toHaveCount(1);
+  await expect(pairs.locator("tbody tr td").nth(3)).toHaveText("2");
+  await bar.getByRole("button", { name: "Include" }).click();
+  await expect(pairs.locator("tbody tr td").nth(3)).toHaveText("3");
+
+  // ---- "Set peak": dragging across a tile sets the selected isomer's bounds there
+  await tree.getByRole("treeitem").filter({ hasText: /^B/ }).first().click();
+  const tilesPane = page.locator(".pane").filter({ has: tiles });
+  await tilesPane.getByRole("button", { name: "Set peak" }).click();
+  await emit(tiles, "plotly_selected", { range: { x2: [0.72, 0.9], y2: [0, 1] }, points: [] });
+  await expect.poll(async () => (await peaksOf(page, "B"))[1].rt_start).toBeCloseTo(0.72, 4);
+  await tilesPane.getByRole("button", { name: "Zoom" }).click();
+
+  // ---- a 1/K0 box from the mobilogram
+  const mob = page.locator(".plot-mobilogram");
   await expect(mob.locator(".scatterlayer .trace").first()).toBeVisible();
-  await expect(page.locator(".ws-tile").filter({ hasText: "Significant" })).toContainText("1 / 1");
-  await expect(page.locator('[aria-labelledby="ws-map-h"] .heatmaplayer')).toHaveCount(1);
-  await shot(page, "3-workspace-light");
+  const mobPane = page.locator(".pane").filter({ has: mob });
+  await mobPane.getByRole("button", { name: "Set B box" }).click();
+  await emit(mob, "plotly_selected", { range: { x: [0.9, 1.2] }, points: [] });
+  await expect.poll(async () => (await peaksOf(page, "B")).some((k) => k.im_start != null)).toBe(true);
+  await expect(mobPane.getByRole("button", { name: "Clear box" })).toBeEnabled();
 
-  const emit = (loc: typeof eic, name: string, payload: object) =>
-    loc.evaluate((el, [n, p]) => (el as unknown as { emit: (n: string, p: object) => void }).emit(n as string, p as object), [name, payload]);
+  // ---- replicate comparison with CV% per condition
+  await page.locator(".dv-tab").filter({ hasText: "Replicate comparison" }).click();
+  const summary = page.getByRole("table", { name: "Replicate summary" });
+  await expect(summary.locator("tbody tr")).toHaveCount(2);
+  await expect(summary.locator("tbody tr").first().locator("td").nth(2)).toHaveText("3");
+  await shot(page, "3-edited");
 
-  // Dragging a band edge (what Plotly emits) resizes the shared window: W1 end -> 0.47.
-  await emit(eic, "plotly_relayout", { "shapes[0].x1": 0.47 });
-  await expect(page.getByLabel("W1 end (min)")).toHaveValue("0.47");
-
-  // Typing a bound updates the bands.
-  await page.getByLabel("W2 end (min)").fill("0.88");
-  await page.getByLabel("W2 end (min)").press("Enter");
-  await expect(page.getByLabel("W2 end (min)")).toHaveValue("0.88");
-
-  // Per-sample alignment: unlinked, moving RH5957's W1 band (shape 2) shifts only its RT offset.
-  await page.getByLabel("Move windows together").uncheck();
-  const [x0, x1] = await eic.evaluate((el) => {
-    const s = (el as unknown as { layout: { shapes: { x0: number; x1: number }[] } }).layout.shapes[2];
-    return [s.x0, s.x1];
-  });
-  await emit(eic, "plotly_relayout", { "shapes[2].x0": x0 + 0.02, "shapes[2].x1": x1 + 0.02 });
-  await expect(page.getByLabel("RT offset for RH5957 (min)")).toHaveValue("0.02");
-  await expect(page.getByLabel("RT offset for RH5956 (min)")).toHaveValue("0");
-  await expect(page.getByLabel("W1 end (min)")).toHaveValue("0.47");
-
-  // A real mouse drag redraws W1 through the box-select gesture.
-  await page.getByRole("button", { name: "Redraw W1" }).click();
-  const plotArea = eic.locator(".nsewdrag").first();
-  const box = (await plotArea.boundingBox())!;
-  const xAt = async (rt: number) => {
-    const [lo, hi] = await eic.evaluate(
-      (el) => (el as unknown as { _fullLayout: { xaxis: { range: number[] } } })._fullLayout.xaxis.range,
-    );
-    return box.x + ((rt - lo) / (hi - lo)) * box.width;
-  };
-  await page.mouse.move(await xAt(0.34), box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(await xAt(0.42), box.y + box.height / 2, { steps: 8 });
-  await page.mouse.move(await xAt(0.46), box.y + box.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(async () => Number(await w1start.inputValue())).toBeCloseTo(0.34, 2);
-  await expect.poll(async () => Number(await page.getByLabel("W1 end (min)").inputValue())).toBeCloseTo(0.46, 2);
-  await expect(page.locator('.rail-window[data-armed="true"]')).toHaveCount(0);
-
-  // Clicking a point in the difference plot leaves that measurement out of the statistics.
-  const diffPlot = page.locator(".plot-box");
-  const key = await diffPlot.evaluate((el) =>
-    (el as unknown as { data: { customdata?: unknown[] }[] }).data.find((d) => d.customdata)!.customdata![0]);
-  await emit(diffPlot, "plotly_click", { points: [{ customdata: key, curveNumber: 0, pointNumber: 0 }] });
-  const table = page.locator('[aria-labelledby="ws-table-h"]');
-  await expect(table.getByText("excluded by you")).toHaveCount(1);
-  await expect(page.locator(".ws-tile").filter({ hasText: "Excluded" })).toContainText("1 by you");
-  // ...and ticking it in the table puts it back.
-  await table.locator('tbody input[type="checkbox"]:not(:checked)').check();
-  await expect(table.getByText("excluded by you")).toHaveCount(0);
-
-  // Limiting the 1/K0 range by dragging on the mobilograms changes the measured means.
-  const before = await table.locator("tbody tr").first().locator("td").nth(4).innerText();
-  await page.getByRole("button", { name: "Limit 1/K0 range" }).click();
-  await emit(mob, "plotly_selected", { range: { x: [0.905, 0.9535] }, points: [] });
-  await expect(page.getByLabel("Mobility range low (1/K0)")).toHaveValue("0.905");
-  await expect.poll(() => table.locator("tbody tr").first().locator("td").nth(4).innerText()).not.toBe(before);
-  await page.getByRole("button", { name: "Clear range" }).click();
-  await expect(page.getByLabel("Mobility range low (1/K0)")).toHaveCount(0);
-  await shot(page, "4-workspace-edited-light");
-
-  // Export: check the response the button fetches. (Waiting on Edge's download
+  // ---- export: check the response the button fetches. (Waiting on Edge's download
   // event leaves state behind that errors in Playwright's worker teardown.)
-  const exportResponse = page.waitForResponse((r) => r.url().endsWith("/api/export"));
-  await page.getByRole("button", { name: "Differences CSV" }).click();
+  await isoTab.click();
+  const exportResponse = page.waitForResponse((r) => r.url().endsWith("/api/results/export"));
+  await page.getByRole("button", { name: "CSV" }).last().click();
   const r = await exportResponse;
   expect(r.status()).toBe(200);
-  expect(r.headers()["content-disposition"]).toContain("lctimspy_mobility-difference.csv");
-
-  // ---- spectra and m/z x 1/K0 maps of the RT windows
-  const spec = page.locator('[aria-labelledby="ws-spec-h"] .js-plotly-plot');
-  const maps = page.locator('[aria-labelledby="ws-4d-h"] .js-plotly-plot');
-  await expect(page.locator('[aria-labelledby="ws-spec-h"]')).toContainText("W1 up, W2 mirrored down");
-  // Mirror: W1 drawn up, W2 down, and the target m/z is a peak in both.
-  await expect.poll(() => spec.evaluate((el) => {
-    const d = (el as unknown as { data: { y: (number | null)[] }[] }).data;
-    return d.length === 2 && Math.max(...(d[0].y.filter((v) => v != null) as number[])) > 0
-      && Math.min(...(d[1].y.filter((v) => v != null) as number[])) < 0;
-  })).toBe(true);
-  // One heat map per window, on shared axes, with the mean 1/K0 of each window drawn on it.
-  await expect.poll(() => maps.evaluate((el) =>
-    (el as unknown as { data: { type: string }[] }).data.filter((d) => d.type === "heatmap").length)).toBe(2);
-  await expect.poll(() => maps.evaluate((el) =>
-    (el as unknown as { data: { marker?: { symbol?: string } }[] }).data.filter((d) => d.marker?.symbol === "diamond-open").length)).toBe(2);
-  // Zooming the map in m/z zooms the spectrum too (refetched with finer bins).
-  await emit(maps, "plotly_relayout", { "xaxis.range[0]": 499.9, "xaxis.range[1]": 500.6 });
-  await expect.poll(() => spec.evaluate((el) =>
-    (el as unknown as { layout: { xaxis: { range: number[] } } }).layout.xaxis.range)).toEqual([499.9, 500.6]);
-  // Clicking a peak offers its m/z as a new target.
-  await emit(spec, "plotly_click", { points: [{ x: 500.4, curveNumber: 0, pointNumber: 0 }] });
-  await page.getByRole("button", { name: "Add as target" }).click();
-  await expect(page.getByText("Added m/z 500.4000 as a target.")).toBeVisible();
-  await expect(page.locator(".ws-tile").filter({ hasText: "Targets" })).toContainText("3");
-  await page.getByRole("button", { name: "Reset zoom" }).click();
-
-  // A real click on RH5957's chromatogram (inside its W2 band) focuses it and places
-  // the RT cursor; the spectra and maps then show a slice around it.
-  await eic.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const rowBox = (await eic.evaluate((el) => {
-    const fl = (el as unknown as { _fullLayout: Record<string, { _offset: number; _length: number; d2p: (v: number) => number }> })._fullLayout;
-    const r = el.getBoundingClientRect();
-    return { x: r.left + fl.xaxis._offset + fl.xaxis.d2p(0.8), y: r.top + fl.yaxis2._offset + fl.yaxis2._length / 2 };
-  }));
-  await page.mouse.click(rowBox.x, rowBox.y);
-  await expect(page.locator('.rail-item[data-focus="true"]')).toContainText("RH5957");
-  await expect(page.locator('[aria-labelledby="ws-spec-h"]')).toContainText(/RT 0\.8\d ± 0\.05/);
-  await expect.poll(() => maps.evaluate((el) =>
-    (el as unknown as { data: { type: string }[] }).data.filter((d) => d.type === "heatmap").length)).toBe(1);
-  await page.getByRole("group", { name: "RT slice" }).first().getByRole("button", { name: "RT windows" }).click();
-
-  // Isomer view of the mobilograms: one row per target.
-  await page.getByRole("group", { name: "Mobilogram rows" }).getByRole("button", { name: "By isomer" }).click();
-  await expect(page.locator('[aria-labelledby="ws-mob-h"]')).toContainText("One row per target");
-
-  // A panel can be maximized and restored.
-  await page.getByRole("button", { name: "Maximize Mobilograms" }).click();
-  await expect(page.locator(".ws-panel-max")).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".ws-panel-max")).toHaveCount(0);
-
-  // ---- dark theme
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await shot(page, "5-settings-dark");
-  await page.getByRole("button", { name: /Workspace/ }).click();
-  await expect(page.locator(".plot-box .scatterlayer .trace").first()).toBeVisible();
-  await shot(page, "6-workspace-dark");
-  await page.getByRole("button", { name: /Datasets/ }).click();
-  await shot(page, "7-datasets-dark");
+  expect(r.headers()["content-disposition"]).toContain("isomers.csv");
 
   expect(errors).toEqual([]);
 });

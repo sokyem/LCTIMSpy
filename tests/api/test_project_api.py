@@ -113,6 +113,21 @@ def test_edit_makes_results_stale_and_undo_brings_them_back(env):
     assert all(x["total_area"] is not None for x in rows)
 
 
+
+def test_stale_only_integrates_just_the_edited_peak_sets(env):
+    c, *_ = env
+    project = c.get("/api/project").json()["project"]
+    (key, peaks), (other, _) = list(project["peaksets"].items())[:2]
+    body = {"scope": {"keys": [key, other, "g_nothere|2[M+H]|r_x"]}, "stale_only": True}
+    assert c.post("/api/quant/integrate", json=body).json()["integrated"] == 0
+    c.post("/api/project/ops", json={"base_rev": _rev(c), "ops": [
+        {"op": "set", "id": peaks[0]["id"], "field": "rt_start", "value": peaks[0]["rt_start"] - 0.02}]})
+    assert c.post("/api/quant/integrate", json=body).json()["integrated"] == 1
+    c.post("/api/project/undo")                       # the old bounds' results were replaced
+    assert c.post("/api/quant/integrate", json=body).json()["integrated"] == 1
+    rows = c.get("/api/results/precursors").json()["rows"]
+    assert all(x["total_area"] is not None for x in rows)
+
 def test_statistics_and_export(env):
     c, *_ = env
     groups = c.post("/api/stats/groups", json={"metric": "total_area"}).json()["rows"]
@@ -222,3 +237,10 @@ def test_project_paths_follow_the_browse_switch(tmp_path):
         assert c.post("/api/project/open", json={"path": str(tmp_path / "x.lctims")}).status_code == 403
         assert c.get("/api/project/recent").status_code == 403
         assert not (tmp_path / "x.lctims").exists()
+
+
+def test_json_safe_drops_non_finite_floats():
+    from LCTIMSpy.server.schemas import json_safe
+
+    assert json_safe({"a": float("nan"), "b": [1.0, float("inf"), {"c": 2}], "d": "x"}) == \
+        {"a": None, "b": [1.0, None, {"c": 2}], "d": "x"}

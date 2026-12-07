@@ -17,7 +17,8 @@ isoAsp/Asp sequences gives one group per pair.
 
 CSV (``format="csv"``): a header row with any of ``name``, ``sequence`` (or
 ``peptide``), ``formula``, ``mz``, ``charge`` (``2;3``), ``adduct``, ``group``,
-``isomer_label``; rows with the same ``group`` value are one isomer group.
+``isomer_label``, ``rt`` (expected RT, min) and ``im`` (expected 1/K0); rows with
+the same ``group`` value are one isomer group.
 """
 
 from __future__ import annotations
@@ -61,6 +62,8 @@ class _Item:
     isomer_label: str | None = None
     group: str | None = None
     mass: float | None = None
+    expected_rt: float | None = None
+    expected_im: float | None = None
 
 
 def _classify(text: str):
@@ -122,10 +125,12 @@ def _item(line_no: int, text: str, default_charges, adduct, notes) -> _Item:
 
 def _molecule(it: _Item, slot: int, n_isotopes: int) -> Molecule:
     m = Molecule(new_id("m"), it.kind, it.name, sequence=it.sequence, formula=it.formula,
-                 isomer_label=it.isomer_label, slot=slot if slot < MAX_SLOTS else None)
+                 isomer_label=it.isomer_label, expected_rt=it.expected_rt,
+                 slot=slot if slot < MAX_SLOTS else None)
     for z in it.charges:
-        m.precursors.append(make_precursor(m, z, it.adduct, n_isotopes, mz=it.mz,
-                                           charge_assumed=it.charge_assumed))
+        p = make_precursor(m, z, it.adduct, n_isotopes, mz=it.mz, charge_assumed=it.charge_assumed)
+        p.expected_im = it.expected_im
+        m.precursors.append(p)
     return m
 
 
@@ -209,6 +214,14 @@ def _csv_items(text, defaults, adduct, out) -> list[list[_Item]]:
             out.errors.append({"line": no, "text": text_line, "message": str(exc)})
             continue
         it.isomer_label = row.get("isomer_label") or row.get("isomer") or it.isomer_label
+        try:
+            rt = row.get("rt") or row.get("expected_rt")
+            im = row.get("im") or row.get("expected_im") or row.get("1/k0")
+            it.expected_rt = float(rt) if rt else None
+            it.expected_im = float(im) if im else None
+        except ValueError:
+            out.errors.append({"line": no, "text": text_line, "message": "rt and im must be numbers"})
+            continue
         group = row.get("group") or row.get("isomer_group")
         if group:
             it.group = group

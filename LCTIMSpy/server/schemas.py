@@ -90,6 +90,17 @@ def records(df: pd.DataFrame) -> list[dict]:
     return out
 
 
+def json_safe(value):
+    """A copy of nested dicts and lists with non-finite floats as None (JSON has no NaN)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    return value
+
+
 # ---- system -------------------------------------------------------------------
 
 

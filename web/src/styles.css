@@ -1143,3 +1143,11 @@ table.grid-table tr.sel td { background: var(--primary-soft); color: var(--prima
 .pick-row { padding: 2px var(--s2); border-bottom: 1px solid var(--border); }
 .pick-row:last-child { border-bottom: 0; }
 .modal-pad { padding: var(--s4); }
+
+/* ---- phase 4: peak editing and analysis panes ---- */
+.pane-bar-sub { min-height: 32px; font-size: 12px; background: var(--surface-2, var(--surface)); gap: 4px; }
+.pane .pad { padding: var(--s3); margin: 0; }
+.warn-text { color: var(--accent); font-weight: 600; }
+table.grid-table tr.row-ref td { border-top: 1px solid var(--border-strong); }
+.pane .plot-fill { min-height: 200px; }
+.pane-scroll > .plot-fill { height: calc(100% - 2px); }

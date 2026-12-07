@@ -99,11 +99,13 @@ export function Plot({ data, layout, config, className, dark, ariaLabel, onSelec
   }, []);
 
   const attached = useRef(false);
+  // The last Plotly.react: purging while it is still drawing breaks Plotly's own continuation.
+  const drawing = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    void Plotly.react(el, data, merge(baseLayout(), layout), {
+    const draw = Plotly.react(el, data, merge(baseLayout(), layout), {
       displaylogo: false,
       responsive: true,
       modeBarButtonsToRemove: ["lasso2d", "toImage"],
@@ -117,6 +119,7 @@ export function Plot({ data, layout, config, className, dark, ariaLabel, onSelec
       gd.on("plotly_relayout", (e) => handlers.current.onRelayout?.(e as unknown as Record<string, unknown>));
       gd.on("plotly_click", (e) => handlers.current.onClick?.(e as never));
     });
+    drawing.current = draw.catch(() => {});
     // `dark` is a dependency so chrome colours are re-read from the CSS tokens.
   }, [data, layout, config, dark]);
 
@@ -124,13 +127,19 @@ export function Plot({ data, layout, config, className, dark, ariaLabel, onSelec
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      if ((el as unknown as { _fullLayout?: unknown })._fullLayout) void Plotly.Plots.resize(el);
+      // A plot in a hidden tab (display: none) cannot be resized; it is when shown again.
+      if ((el as unknown as { _fullLayout?: unknown })._fullLayout && el.offsetParent !== null)
+        void Promise.resolve(Plotly.Plots.resize(el)).catch(() => {});
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
-      Plotly.purge(el); // also drops the event listeners, so let the next plot re-attach
-      attached.current = false;
+      // Purge once the last draw has finished (a pane hidden right after it opens).
+      // Purging also drops the event listeners, so the next plot re-attaches them.
+      void drawing.current.then(() => {
+        Plotly.purge(el);
+        attached.current = false;
+      });
     };
   }, []);
 

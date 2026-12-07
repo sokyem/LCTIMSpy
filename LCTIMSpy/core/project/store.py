@@ -263,6 +263,13 @@ class ProjectService:
                     continue
             return out
 
+    def stale_keys(self, keys: list[str]) -> list[str]:
+        """Those of ``keys`` that have peaks but no up-to-date results."""
+        fresh = self.fresh_results()
+        with self._lock:
+            project = self.require()
+            return [k for k in keys if project.peaksets.get(k) and k not in fresh]
+
     def merge_results(self, results: list[dict]) -> int:
         """Keep the results that still match the document; returns how many."""
         from ..quant.integrate import peakset_hash

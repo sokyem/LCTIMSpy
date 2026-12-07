@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { alignOffset, axisRange, isMove, jitter, quartiles, shapeEdits, stackedDomains, toggleKey, yId, yKey } from "./workspace";
+import { isMove, shapeEdits, stackedDomains, toggleKey, yId, yKey } from "./workspace";
 
 describe("stackedDomains", () => {
   it("fills [0, 1] top-down with gaps", () => {
@@ -39,37 +39,10 @@ describe("isMove", () => {
   });
 });
 
-describe("alignOffset", () => {
-  it("is the median shift of matched apexes", () => {
-    expect(alignOffset([10, 20], [10.2, 20.2])).toBeCloseTo(0.2);
-    expect(alignOffset([10, 20, 30], [10.1, 20.1, 35])).toBeCloseTo(0.1);
-    expect(alignOffset([10, 20], [])).toBeNull();
-  });
-});
-
-describe("axisRange", () => {
-  it("reads zooms on any subplot, resets, and ignores other edits", () => {
-    expect(axisRange({ "xaxis2.range[0]": 500, "xaxis2.range[1]": 510 }, "x")).toEqual([500, 510]);
-    expect(axisRange({ "xaxis.range[0]": "500", "xaxis.range[1]": "510" }, "x")).toEqual([500, 510]);
-    expect(axisRange({ "xaxis.autorange": true, "yaxis.autorange": true }, "x")).toBeNull();
-    expect(axisRange({ "shapes[0].x0": 3 }, "x")).toBeUndefined();
-    expect(axisRange({ "yaxis.range[0]": 0.9, "yaxis.range[1]": 1.0 }, "x")).toBeUndefined();
-    expect(axisRange({ "yaxis.range[0]": 0.9, "yaxis.range[1]": 1.0 }, "y")).toEqual([0.9, 1.0]);
-  });
-});
-
-describe("exclusions and summaries", () => {
+describe("exclusions", () => {
   it("toggles keys by sample and m/z", () => {
     const a = toggleKey([], { dataset_id: "s1", target_mz: 500.25 });
     expect(a).toHaveLength(1);
     expect(toggleKey(a, { dataset_id: "s1", target_mz: 500.2500001 })).toHaveLength(0);
-  });
-  it("computes quartiles", () => {
-    expect(quartiles([4, 1, 3, 2, 5])).toEqual({ q1: 2, median: 3, q3: 4, lo: 1, hi: 5 });
-    expect(quartiles([])).toBeNull();
-  });
-  it("jitters deterministically within [-1, 1]", () => {
-    expect(jitter("a")).toBe(jitter("a"));
-    expect(Math.abs(jitter("RH5956|500.25"))).toBeLessThanOrEqual(1);
   });
 });

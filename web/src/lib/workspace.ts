@@ -1,7 +1,6 @@
-// Pure helpers for the analysis workspace: stacked subplots, band edits, alignment.
+// Pure Plotly helpers: stacked subplots, shape (band and box) edits, exclusion keys.
 // Kept free of React and Plotly so they are unit-tested.
 
-import type { RtWindow } from "./relayout";
 
 /** Vertical domains [bottom, top] for ``n`` stacked rows, first row on top. */
 export function stackedDomains(n: number, gap = 0.04): [number, number][] {
@@ -57,37 +56,6 @@ export function isMove(before: [number, number], after: [number, number], tol = 
   return Math.abs(d0 - d1) <= tol && Math.abs(d0) > 0;
 }
 
-/**
- * RT offset for a sample whose peak apexes are ``apexes``, relative to the
- * reference sample's ``refApexes`` (both in RT order). The median shift of
- * matched peaks, so one misdetected peak does not drag the whole sample.
- * Null when there is nothing to match.
- */
-export function alignOffset(refApexes: number[], apexes: number[]): number | null {
-  const n = Math.min(refApexes.length, apexes.length);
-  if (!n) return null;
-  const a = [...refApexes].sort((x, y) => x - y).slice(0, n);
-  const b = [...apexes].sort((x, y) => x - y).slice(0, n);
-  const d = a.map((v, i) => b[i] - v).sort((x, y) => x - y);
-  const mid = Math.floor(n / 2);
-  return n % 2 ? d[mid] : (d[mid - 1] + d[mid]) / 2;
-}
-
-/** Shift windows by ``offset`` minutes (to draw a sample's own windows). */
-export function shifted(windows: RtWindow[], offset: number): RtWindow[] {
-  return windows.map((w) => ({ start: w.start + offset, end: w.end + offset }));
-}
-
-/** Deterministic jitter in [-1, 1] from a string, so points do not dance between renders. */
-export function jitter(key: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) / 0xffffffff) * 2 - 1;
-}
-
 export interface ExcludeKey {
   dataset_id: string;
   target_mz: number;
@@ -101,35 +69,44 @@ export function toggleKey(list: ExcludeKey[], key: ExcludeKey): ExcludeKey[] {
   return list.some((k) => sameKey(k, key)) ? list.filter((k) => !sameKey(k, key)) : [...list, key];
 }
 
-/** Five-number summary for drawing a box over the included points only. */
-export function quartiles(values: number[]): { q1: number; median: number; q3: number; lo: number; hi: number } | null {
-  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
-  if (!v.length) return null;
-  const q = (p: number) => {
-    const pos = (v.length - 1) * p;
-    const lo = Math.floor(pos);
-    const hi = Math.ceil(pos);
-    return v[lo] + (v[hi] - v[lo]) * (pos - lo);
-  };
-  return { q1: q(0.25), median: q(0.5), q3: q(0.75), lo: v[0], hi: v[v.length - 1] };
+export interface Rect {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
 }
 
-const AUTORANGE = { x: /^xaxis\d*\.autorange$/, y: /^yaxis\d*\.autorange$/ };
-const RANGE_LO = { x: /^xaxis\d*\.range\[0\]$/, y: /^yaxis\d*\.range\[0\]$/ };
-const RANGE_HI = { x: /^xaxis\d*\.range\[1\]$/, y: /^yaxis\d*\.range\[1\]$/ };
-
 /**
- * A zoom read from a ``plotly_relayout`` payload, for any subplot's x (or y) axis:
- * ``[lo, hi]`` for a new range, ``null`` for a reset (autorange), ``undefined``
- * when the payload does not touch that axis (a shape edit, a selection, ...).
+ * Per-shape rectangle edits from a ``plotly_relayout`` payload (both axes):
+ * shape index -> the rectangle after the edit, ordered low to high.
  */
-export function axisRange(payload: Record<string, unknown>, axis: "x" | "y"): [number, number] | null | undefined {
-  const entries = Object.entries(payload);
-  if (entries.some(([k, v]) => AUTORANGE[axis].test(k) && v)) return null;
-  const lo = num(entries.find(([k]) => RANGE_LO[axis].test(k))?.[1]);
-  const hi = num(entries.find(([k]) => RANGE_HI[axis].test(k))?.[1]);
-  if (lo != null && hi != null && hi > lo) return [lo, hi];
-  return undefined;
+export function rectEdits(payload: Record<string, unknown>, current: Rect[]): Map<number, Rect> {
+  const out = new Map<number, Rect>();
+  const whole = payload["shapes"];
+  if (Array.isArray(whole)) {
+    whole.forEach((s, i) => {
+      if (i >= current.length || !s || typeof s !== "object") return;
+      const r = { ...current[i] };
+      for (const k of ["x0", "x1", "y0", "y1"] as const) {
+        const v = num((s as Record<string, unknown>)[k]);
+        if (v != null) r[k] = v;
+      }
+      if ((["x0", "x1", "y0", "y1"] as const).some((k) => r[k] !== current[i][k])) out.set(i, r);
+    });
+  }
+  for (const [key, value] of Object.entries(payload)) {
+    const m = /^shapes\[(\d+)\]\.([xy][01])$/.exec(key);
+    if (!m) continue;
+    const i = Number(m[1]);
+    const v = num(value);
+    if (i >= current.length || v == null) continue;
+    const r = out.get(i) ?? { ...current[i] };
+    r[m[2] as keyof Rect] = v;
+    out.set(i, r);
+  }
+  for (const [i, r] of out)
+    out.set(i, { x0: Math.min(r.x0, r.x1), x1: Math.max(r.x0, r.x1), y0: Math.min(r.y0, r.y1), y1: Math.max(r.y0, r.y1) });
+  return out;
 }
 
 function num(v: unknown): number | null {
