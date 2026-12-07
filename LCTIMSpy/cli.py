@@ -386,9 +386,65 @@ def _registry_datasets() -> list[dict]:
 
     try:
         raw = json.loads((data_dir() / "server" / "datasets.json").read_text(encoding="utf-8"))
-        return [{"id": d["id"], "name": d.get("name"), "group": d.get("group")} for d in raw]
+        return [{"id": d["id"], "name": d.get("name"), "group": d.get("group"),
+                 "path": d.get("path"), "local_path": d.get("local_path")} for d in raw]
     except (OSError, ValueError, KeyError, TypeError):
         return []
+
+
+def cmd_quantify(args) -> int:
+    """Auto-pick (optional) and integrate a project from the cache; write the results."""
+    from .core.config import ExtractionConfig
+    from .core.io.cache import Cache
+    from .core.io.paths import validate_source
+    from .core.project import ProjectError, load_project, save_project
+    from .core.quant import keys_for, precursor_table, transition_table
+    from .core.quant.run import quantify
+
+    try:
+        project = load_project(args.project)
+    except FileNotFoundError as exc:
+        print(f"Not found: {exc.filename}", file=sys.stderr)
+        return 1
+    except ProjectError as exc:
+        print(f"Invalid project: {exc}", file=sys.stderr)
+        return 1
+    cache = Cache(args.cache_dir)
+    datasets = {d["id"]: d for d in _registry_datasets()}
+
+    def entry_for(dataset_id: str):
+        d = datasets.get(dataset_id)
+        if d is None:
+            return None
+        src = d.get("local_path") if d.get("local_path") and Path(d["local_path"]).exists() else d.get("path")
+        try:
+            return cache.lookup(validate_source(src), ExtractionConfig())
+        except Exception:  # noqa: BLE001 - missing or moved data: reported as skipped
+            return None
+
+    keys = keys_for(project)
+
+    def _progress(done, total, _key):
+        print(f"\r{done}/{total} peak sets", end="", file=sys.stderr)
+
+    run = quantify(project, keys, cache, entry_for, pick=args.autopick,
+                   progress=_progress)
+    print(file=sys.stderr)
+    results = {r["key"]: r for r in run.results}
+    table = precursor_table(project, results)
+    table.to_csv(args.out, index=False)
+    print(f"Wrote {args.out}: {len(run.results)} peak sets integrated, {len(run.skipped)} skipped")
+    if args.transitions:
+        transition_table(project, results).to_csv(args.transitions, index=False)
+        print(f"Wrote {args.transitions}")
+    reasons = {}
+    for s in run.skipped:
+        reasons[s["reason"]] = reasons.get(s["reason"], 0) + 1
+    for reason, n in reasons.items():
+        print(f"  skipped {n}: {reason}")
+    if args.save and run.picked:
+        print(f"Saved the picked peaks to {save_project(project, args.project)}")
+    return 0
 
 
 def cmd_project(args) -> int:
@@ -488,6 +544,15 @@ def build_parser() -> argparse.ArgumentParser:
     ip.add_argument("session")
     ip.add_argument("-o", "--out", required=True, help="project file to write")
     p.set_defaults(func=cmd_project)
+
+    p = sub.add_parser("quantify", help="integrate a project's peaks from the cache; write results CSV")
+    p.add_argument("project", help="project file (*.lctims)")
+    p.add_argument("-o", "--out", required=True, help="precursor results (CSV)")
+    p.add_argument("--transitions", help="also write per-transition results (CSV)")
+    p.add_argument("--autopick", action="store_true",
+                   help="pick peaks automatically first (manual peaks are kept)")
+    p.add_argument("--save", action="store_true", help="write auto-picked peaks back to the project")
+    p.set_defaults(func=cmd_quantify)
     return parser
 
 

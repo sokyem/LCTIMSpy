@@ -28,7 +28,7 @@ MAX_SLOTS = 8                       # validated categorical palette size
 PPM_SAME_MASS = 1.0                 # isomers must agree to this
 KINDS = ("peptide", "formula", "mz")
 BACKGROUNDS = ("none", "edge_min", "linear")
-NORMALIZATIONS = ("none", "median", "tic")
+NORMALIZATIONS = ("none", "median", "total")
 
 
 class ProjectError(ValueError):

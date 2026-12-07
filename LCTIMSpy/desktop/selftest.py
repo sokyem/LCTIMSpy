@@ -8,7 +8,8 @@ this drives the real workflow through the real API on synthetic data:
    PyInstaller that is the exe re-launching itself with ``--lctims-worker``,
 2. chromatograms, mobility difference, and Tukey statistics from the cache,
 3. an HTML figure export (plotly.js must be bundled),
-4. a probe of the bundled Bruker SDK.
+4. a project: targets, replicates, auto-pick and integration in a worker, save, reopen,
+5. a probe of the bundled Bruker SDK.
 
 Exit code 0 and ``SELF-TEST OK`` mean the build is good. Results go to stdout
 and the log (a windowed build has no console).
@@ -171,6 +172,32 @@ def run() -> int:
         assert abs(shift - 0.0377) < 0.002, shift
         assert cmp["pairs"] and cmp["pairs"][0]["reject"] is True, cmp["pairs"]
         ok(f"mobility difference {shift:.4f} and Tukey statistics")
+
+        # The project document: targets, replicates, auto-pick + integration in a worker,
+        # isomer statistics, save and reopen with the results.
+        api.call("POST", "/project/new", {"name": "self-test"})
+        rev = api.call("POST", "/project/replicates", {"base_rev": 0, "dataset_ids": ids})["rev"]
+        text = "\n".join(f"t{i}a: {mz} | t{i}b: {mz}" for i, mz in enumerate(TARGETS))
+        rev = api.call("POST", "/targets/add", {"base_rev": rev, "text": text})["rev"]
+        job = api.call("POST", "/jobs/integrate", {"pick": True})
+        deadline = time.monotonic() + 120
+        while job["state"] not in ("done", "failed", "cancelled"):
+            if time.monotonic() > deadline:
+                raise RuntimeError("integration job did not finish")
+            time.sleep(0.2)
+            job = api.call("GET", f"/jobs/{job['id']}")
+        assert job["state"] == "done", job.get("error")
+        rows = api.call("GET", "/results/precursors")["rows"]
+        assert len(rows) == 12 and all(r["total_area"] for r in rows), rows
+        iso = api.call("POST", "/stats/isomers")["rows"]
+        d_im = abs(iso[0]["delta_im_mean"])
+        assert 0.03 < d_im < 0.045, iso
+        saved = api.call("POST", "/project/save", {"path": str(root / "selftest.lctims")})
+        api.call("POST", "/project/close", {})
+        api.call("POST", "/project/open", {"path": saved["path"]})
+        rows = api.call("GET", "/results/precursors")["rows"]
+        assert all(r["total_area"] for r in rows)
+        ok(f"project: auto-pick + integration in a worker, isomer delta 1/K0 {d_im:.4f}, saved and reopened")
 
         html = api.call("POST", "/export", {"kind": "compare", "format": "html", "request": body})
         assert "plotly" in html.lower() and len(html) > 1_000_000, len(html)

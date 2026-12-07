@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from .. import __version__
 from ..core.errors import CacheError, DatasetError, LCTIMSError, SdkUnavailableError
 from ..core.io.cache import Cache
+from ..core.project.store import ProjectService
 from .events import EventBus
 from .jobs import Job, JobManager
 from .registry import DatasetRegistry
@@ -28,6 +29,7 @@ class AppState:
     registry: DatasetRegistry
     bus: EventBus
     jobs: JobManager
+    projects: ProjectService
 
 
 def get_state(request: Request) -> AppState:
@@ -40,7 +42,18 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     registry = DatasetRegistry(settings.state_dir, cache)
     bus = EventBus()
 
+    def entry_for(dataset_id: str):
+        ds = registry.get(dataset_id)
+        return registry.cache_entry(ds) if ds is not None else None
+
+    projects = ProjectService(settings.state_dir, entry_for, cache, on_change=bus.publish)
+
     def on_finished(job: Job) -> None:
+        if job.kind == "integrate":
+            from .routers.quant import finish_integrate_job
+
+            finish_integrate_job(projects, bus, job)
+            return
         if job.kind == "discover":
             bus.publish("discovery_run", {"job_id": job.id, "state": job.state,
                                           "dataset_id": job.dataset_id,
@@ -55,13 +68,14 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
     jobs = JobManager(bus, settings.max_concurrent_jobs, on_finished, settings.cancel_grace_s,
                       control_dir=settings.state_dir / "jobs")
-    state = AppState(settings, cache, registry, bus, jobs)
+    state = AppState(settings, cache, registry, bus, jobs, projects)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         cache.sweep_partials()
         yield
         jobs.shutdown()
+        projects.flush_autosave()
 
     app = FastAPI(title="LCTIMSpy", version=__version__, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -76,15 +90,26 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             "error": type(exc).__name__, "detail": str(exc),
             "remediation": getattr(exc, "remediation", None)})
 
+    from ..core.project.store import NoProject, RevisionConflict
+
+    @app.exception_handler(RevisionConflict)
+    async def revision_conflict(request: Request, exc: RevisionConflict):
+        return JSONResponse(status_code=409, content={
+            "error": "RevisionConflict", "detail": str(exc), "live_rev": exc.live})
+
+    @app.exception_handler(NoProject)
+    async def no_project(request: Request, exc: NoProject):
+        return JSONResponse(status_code=409, content={"error": "NoProject", "detail": str(exc)})
+
     @app.exception_handler(ValueError)
     async def value_error(request: Request, exc: ValueError):
         return JSONResponse(status_code=422, content={"error": "ValueError", "detail": str(exc)})
 
-    from .routers import analysis, datasets, discovery, system
+    from .routers import analysis, datasets, discovery, project, quant, system
     from .routers import jobs as jobs_router
 
     for router in (system.router, datasets.router, jobs_router.router, analysis.router,
-                   discovery.router):
+                   discovery.router, project.router, quant.router):
         app.include_router(router, prefix="/api")
 
     if (STATIC_DIR / "index.html").is_file():

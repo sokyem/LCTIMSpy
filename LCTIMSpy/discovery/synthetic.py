@@ -265,3 +265,135 @@ def write_synthetic_d(root: Path, name: str, scenario: Scenario) -> Path:
     conn.commit()
     conn.close()
     return d
+
+
+# ---- demo study v2: an isoAsp/Asp study in two conditions --------------------------------
+
+@dataclass(frozen=True)
+class DemoIsomer:
+    sequence: str                  # project notation (isomer label in brackets)
+    label: str                     # "Asp" | "isoAsp"
+    rt: float                      # apex, minutes
+    mobility: dict                 # charge -> 1/K0
+    abundance: float               # apex intensity of the top isotope, 2+, control
+    fold: float                    # abundance multiplier in the second condition
+
+
+# Group 1 separates in RT (isoAsp elutes first); group 2 co-elutes and separates
+# only in mobility, so it needs a 1/K0 box per isomer.
+DEMO_GROUPS = (
+    (DemoIsomer("VYPDGAGVK", "Asp", 2.10, {2: 0.780, 3: 0.650}, 2.0e5, 1.0),
+     DemoIsomer("VYPD[isoAsp]GAGVK", "isoAsp", 1.85, {2: 0.771, 3: 0.644}, 1.0e5, 4.0)),
+    (DemoIsomer("HLVDEPQNLIK", "Asp", 3.20, {2: 0.955, 3: 0.780}, 1.5e5, 1.0),
+     DemoIsomer("HLVD[isoAsp]EPQNLIK", "isoAsp", 3.20, {2: 0.985, 3: 0.800}, 1.2e5, 0.5)),
+)
+DEMO_CHARGE_FRACTION = {2: 1.0, 3: 0.35}
+DEMO_CONDITIONS = ("Control", "Stressed")
+DEMO_REPLICATES = 3
+DEMO_RT_SHIFTS = (0.0, 0.015, -0.010, 0.020, -0.015, 0.005)
+DEMO_ABUNDANCE_CV = 0.06
+DEMO_ISOTOPES = 4
+
+
+@dataclass
+class DemoRun:
+    name: str
+    condition: str
+    d_path: Path
+    scenario: Scenario
+
+
+@dataclass
+class DemoStudy:
+    runs: list[DemoRun]
+    truth: list[dict]              # per (run, sequence, charge, isotope): the expected area
+
+
+def _demo_scenario(run_index: int, condition_index: int) -> tuple[Scenario, list[dict]]:
+    from ..core import chem
+    from ..core.isotopes import isotope_pattern
+
+    rng = np.random.default_rng([2026, run_index])
+    shift = DEMO_RT_SHIFTS[run_index % len(DEMO_RT_SHIFTS)]
+    species, truth = [], []
+    for group in DEMO_GROUPS:
+        for iso in group:
+            pep = chem.parse_peptide(iso.sequence)
+            for z, frac in DEMO_CHARGE_FRACTION.items():
+                pattern = isotope_pattern(DEMO_ISOTOPES,
+                                          composition=chem.ion_composition(pep.composition, z))
+                ab = iso.abundance * frac * (iso.fold if condition_index else 1.0) \
+                    * float(rng.lognormal(0.0, DEMO_ABUNDANCE_CV))
+                sp = Species(f"{iso.sequence} {z}+", pep.neutral_mass, z, iso.rt + shift,
+                             iso.mobility[z], abundance=ab, rt_sigma=0.04, n_isotopes=DEMO_ISOTOPES,
+                             sequence=pep.residues, msms_variant=0.3 if iso.label == "isoAsp" else 0.0,
+                             isotope_pattern=tuple(float(v) for v in pattern))
+                species.append(sp)
+                truth.append({"sequence": iso.sequence, "label": iso.label, "charge": z,
+                              "abundance": ab, "rt": sp.rt, "mobility": sp.mobility,
+                              "pattern": [float(v) for v in sp.pattern()]})
+    scenario = Scenario(species, n_frames=200, seconds_per_frame=1.2, msms_every=3,
+                        noise_points=150, seed=run_index)
+    lo, hi = scenario.mobility_range
+    grid = np.arange(lo, hi, scenario.scan_step)
+    for t, sp in zip(truth, species):
+        # Expected XIC area of each isotope: apex intensity x sum over TIMS scans of
+        # the mobility profile x the Gaussian RT integral (minutes).
+        scans = float(np.exp(-0.5 * ((grid - sp.mobility) / sp.mobility_sigma) ** 2).sum())
+        t["areas"] = [sp.abundance * rel * scans * sp.rt_sigma * math.sqrt(2 * math.pi)
+                      for rel in t["pattern"]]
+    return scenario, truth
+
+
+def write_demo_study(root: Path) -> DemoStudy:
+    """Six synthetic DDA-PASEF runs (3 control, 3 stressed) of two isoAsp/Asp pairs at
+    2+ and 3+. isoAsp of VYPDGAGVK is 4x up in "Stressed", of HLVDEPQNLIK 2x down."""
+    runs, truth = [], []
+    k = 0
+    for ci, cond in enumerate(DEMO_CONDITIONS):
+        for r in range(DEMO_REPLICATES):
+            name = f"{cond[:4]}_{r + 1}"
+            scenario, t = _demo_scenario(k, ci)
+            d = write_synthetic_d(Path(root), f"{name}.d", scenario)
+            runs.append(DemoRun(name, cond, d, scenario))
+            truth += [{"run": name, "condition": cond, **row} for row in t]
+            k += 1
+    return DemoStudy(runs, truth)
+
+
+def demo_project(study: DemoStudy, dataset_ids: dict[str, str], name: str = "Demo isoAsp study"):
+    """The study's project: both isomer groups at 2+ and 3+ (3 isotopes), one replicate
+    per run (``dataset_ids``: run name -> registry id), and two conditions. No peaks
+    yet: auto-pick finds them. Group 1's isomers carry their expected RT, group 2's
+    precursors their expected 1/K0, so peaks are assigned to the right isomer."""
+    from ..core.project.model import (
+        Condition,
+        IsomerGroup,
+        Molecule,
+        Project,
+        Replicate,
+        make_precursor,
+        new_id,
+    )
+
+    p = Project(new_id("proj"), name)
+    conds = {c: Condition(new_id("c"), c, is_control=i == 0, slot=i)
+             for i, c in enumerate(DEMO_CONDITIONS)}
+    p.conditions = list(conds.values())
+    for gi, group in enumerate(DEMO_GROUPS):
+        g = IsomerGroup(new_id("g"), group[0].sequence)
+        for slot, iso in enumerate(group):
+            m = Molecule(new_id("m"), "peptide", iso.sequence, sequence=iso.sequence,
+                         isomer_label=iso.label, slot=slot,
+                         expected_rt=iso.rt if gi == 0 else None)
+            for z in DEMO_CHARGE_FRACTION:
+                pre = make_precursor(m, z, n_isotopes=3)
+                if gi == 1:
+                    pre.expected_im = iso.mobility[z]
+                m.precursors.append(pre)
+            g.molecules.append(m)
+        p.groups.append(g)
+    for i, run in enumerate(study.runs):
+        p.replicates.append(Replicate(new_id("r"), dataset_ids[run.name], run.name,
+                                      conds[run.condition].id, order=i))
+    return p
