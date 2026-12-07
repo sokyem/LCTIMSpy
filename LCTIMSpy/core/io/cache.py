@@ -307,7 +307,39 @@ class Cache:
             table = pq.read_table(entry.data_path, columns=cols, filters=filters)
         except OSError as exc:
             raise CacheError(f"Cannot read cache entry {entry.key}: {exc}") from exc
-        df = table.to_pandas()
+        return self._decode(entry, table.to_pandas(), with_retention_time)
+
+    def load_rt_window(
+        self,
+        entry: CacheEntry,
+        rt_start: float,
+        rt_end: float,
+        mz_range: tuple[float, float] | None = None,
+        columns: Iterable[str] = ("mz", "intensity", "mobility", "frame"),
+    ) -> pd.DataFrame:
+        """Every point of the frames whose retention time is in [rt_start, rt_end].
+
+        For spectra and m/z x mobility maps. The file is sorted by m/z, not by
+        frame, so only an ``mz_range`` narrows the row groups read; without one
+        the frame filter runs over the whole file (in Arrow, column-pruned).
+        """
+        import pyarrow.parquet as pq
+
+        frames, rts, _ = _frame_index(str(entry.path / FRAMES_FILE))
+        wanted = frames[(rts >= rt_start) & (rts <= rt_end)]
+        cols = list(dict.fromkeys([*columns, "frame"]))
+        if not len(wanted):
+            return self._decode(entry, pd.DataFrame({c: [] for c in cols}), True)
+        clause = [("frame", "in", [int(f) for f in wanted])]
+        if mz_range is not None:
+            clause += [("mz", ">=", float(mz_range[0])), ("mz", "<=", float(mz_range[1]))]
+        try:
+            table = pq.read_table(entry.data_path, columns=cols, filters=[clause])
+        except OSError as exc:
+            raise CacheError(f"Cannot read cache entry {entry.key}: {exc}") from exc
+        return self._decode(entry, table.to_pandas(), True)
+
+    def _decode(self, entry: CacheEntry, df: pd.DataFrame, with_retention_time: bool) -> pd.DataFrame:
         # Stored narrow to halve the file; widened here so every query computes
         # in float64, as the legacy in-memory extractor did. Mobility is snapped
         # back to the exact float64 bin centres the extractor rounded to.
@@ -324,7 +356,7 @@ class Cache:
             frames, rts, _ = _frame_index(str(entry.path / FRAMES_FILE))
             lookup = np.full(int(frames.max()) + 1, np.nan)
             lookup[frames] = rts
-            df["retention_time"] = lookup[df["frame"].to_numpy()]
+            df["retention_time"] = lookup[df["frame"].to_numpy(np.int64)]
         return df
 
 

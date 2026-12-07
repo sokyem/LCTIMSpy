@@ -95,8 +95,15 @@ class QueryConfig:
     # baseline_correction was toggled. "corrected" preserves the published
     # behaviour; "raw" compares the maximum before baseline subtraction.
     threshold_on: Literal["corrected", "raw"] = "corrected"
+    # Only mobility bins inside this (low, high) 1/K0 range enter mobilograms and
+    # the mean/peak mobility, e.g. to leave out an interfering conformer. None = all.
+    mobility_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
+        if self.mobility_range is not None:
+            lo, hi = self.mobility_range
+            if not hi > lo:
+                raise ValueError(f"mobility_range high must be above low, got {self.mobility_range!r}")
         if self.threshold_on not in ("corrected", "raw"):
             raise ValueError(f"threshold_on must be 'corrected' or 'raw', got {self.threshold_on!r}")
         if self.mobilogram_sigma is not None and not self.mobilogram_sigma > 0:

@@ -14,6 +14,9 @@ export type Stats = S["Stats"];
 export type Series = S["SeriesOut"];
 export type MobilogramSeries = S["MobilogramOut"];
 export type Peak = S["PeakOut"];
+export type RtMobilityMap = S["RtMobilityMapOut"];
+export type Spectra = S["SpectraOut"];
+export type MzMobilityMaps = S["MzMobilityMapsOut"];
 
 // Row shapes of the analysis tables (the server types these as free-form dicts).
 export interface DiffRow {
@@ -47,8 +50,24 @@ export interface PairRow {
   adjusted_p_value: number | null;
   reject: boolean;
 }
+export interface PerWindowRow {
+  sample_id: string;
+  sample_name: string;
+  target_mz: number;
+  label: string | null;
+  window: number;
+  rt_start: number;
+  rt_end: number;
+  avg_mobility: number | null;
+  peak_mobility: number;
+  max_intensity: number;
+  max_intensity_raw: number;
+  total_intensity: number;
+  n_bins: number;
+  included: boolean;
+}
 export interface MobilityDiff {
-  per_window: Record<string, unknown>[];
+  per_window: PerWindowRow[];
   differences: DiffRow[];
   excluded: ExcludedRow[];
 }

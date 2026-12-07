@@ -1,4 +1,4 @@
-import { BarChart3, Crosshair, Database, FlaskConical, Radar, Settings, Waves } from "lucide-react";
+import { Database, FlaskConical, LayoutDashboard, Radar, Settings, Waves } from "lucide-react";
 
 import { useServerState } from "./api/events";
 import { JobBar } from "./components/JobBar";
@@ -7,16 +7,14 @@ import { useDarkMode } from "./lib/theme";
 import { enabledTargets, useReadySamples, useStore, type View } from "./store";
 import { DatasetsView } from "./views/DatasetsView";
 import { DiscoveryView } from "./views/DiscoveryView";
-import { ResultsView } from "./views/ResultsView";
 import { SettingsView } from "./views/SettingsView";
 import { TargetsView } from "./views/TargetsView";
-import { WindowsView } from "./views/WindowsView";
+import { WorkspaceView } from "./views/workspace/WorkspaceView";
 
 const STEPS: { view: View; label: string; icon: typeof Database }[] = [
   { view: "datasets", label: "Datasets", icon: Database },
   { view: "targets", label: "Targets", icon: FlaskConical },
-  { view: "windows", label: "RT windows", icon: Crosshair },
-  { view: "results", label: "Results", icon: BarChart3 },
+  { view: "workspace", label: "Workspace", icon: LayoutDashboard },
 ];
 
 export function App() {
@@ -32,15 +30,14 @@ export function App() {
   const done: Record<View, boolean> = {
     datasets: ready > 0,
     targets: enabledTargets(targets).length > 0,
-    windows: windows.length >= 2,
-    results: false,
+    workspace: windows.length >= 2,
     settings: false,
     discovery: false,
   };
   const hint: Partial<Record<View, string>> = {
     datasets: ready ? `${ready} ready` : undefined,
     targets: targets.length ? `${enabledTargets(targets).length}` : undefined,
-    windows: windows.length ? `${windows.length}` : undefined,
+    workspace: windows.length ? `${windows.length} win` : undefined,
   };
 
   return (
@@ -88,8 +85,7 @@ export function App() {
       <main className="main" id="main">
         {view === "datasets" && <DatasetsView />}
         {view === "targets" && <TargetsView />}
-        {view === "windows" && <WindowsView />}
-        {view === "results" && <ResultsView />}
+        {view === "workspace" && <WorkspaceView />}
         {view === "settings" && <SettingsView />}
         {view === "discovery" && <DiscoveryView />}
       </main>

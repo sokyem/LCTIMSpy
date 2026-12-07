@@ -78,8 +78,8 @@ export function TargetsView() {
           <h1>Targets</h1>
           <p className="muted">Fragment ions to follow. Each plotted target keeps one colour across every chart.</p>
         </div>
-        <button className="btn btn-primary" disabled={nEnabled === 0} onClick={() => setView("windows")}>
-          Next: set RT windows
+        <button className="btn btn-primary" disabled={nEnabled === 0} onClick={() => setView("workspace")}>
+          Next: open workspace
         </button>
       </div>
 

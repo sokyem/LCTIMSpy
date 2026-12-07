@@ -251,6 +251,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/signals/rt-mobility-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Rt Mobility Map
+         * @description Summed target intensity binned on retention time x mobility (an LC-IMS heat map).
+         */
+        post: operations["signal_rt_mobility_map_api_signals_rt_mobility_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/spectrum": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Spectrum
+         * @description Summed MS1 spectrum of each RT window (optionally only a 1/K0 range).
+         */
+        post: operations["signal_spectrum_api_signals_spectrum_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/mz-mobility-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Mz Mobility Map
+         * @description m/z x 1/K0 intensity map of each RT window: with RT, the run's 4D view.
+         *
+         *     Every window shares one m/z and one mobility range, so maps compare cell by cell.
+         */
+        post: operations["signal_mz_mobility_map_api_signals_mz_mobility_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/signals/mobilograms": {
         parameters: {
             query?: never;
@@ -461,6 +523,12 @@ export interface components {
              * @description LTTB-downsample each series
              */
             max_points?: number | null;
+            /** @default {
+             *       "method": "none",
+             *       "points": 5,
+             *       "sigma": 1
+             *     } */
+            smoothing: components["schemas"]["Smoothing"];
         };
         /** ChromatogramsOut */
         ChromatogramsOut: {
@@ -492,6 +560,11 @@ export interface components {
             rt_offsets?: {
                 [key: string]: number;
             };
+            /**
+             * Exclude
+             * @description (sample, target) measurements left out by hand; reported as excluded
+             */
+            exclude?: components["schemas"]["ExcludeKey"][];
             /** @default {
              *       "metric": "mobility_difference",
              *       "correction": "bonferroni",
@@ -583,6 +656,8 @@ export interface components {
             min_annotated_fraction?: number | null;
             /** Min Snr */
             min_snr?: number | null;
+            /** Isotope Min Cosine */
+            isotope_min_cosine?: number | null;
         };
         /** DiscoveryRunIn */
         DiscoveryRunIn: {
@@ -594,6 +669,13 @@ export interface components {
             psm_engine?: ("peaks" | "msfragger" | "maxquant" | "mzidentml" | "mztab") | null;
             /** @default {} */
             overrides: components["schemas"]["DiscoveryOverrides"];
+        };
+        /** ExcludeKey */
+        ExcludeKey: {
+            /** Dataset Id */
+            dataset_id: string;
+            /** Target Mz */
+            target_mz: number;
         };
         /** ExportIn */
         ExportIn: {
@@ -740,6 +822,11 @@ export interface components {
             rt_offsets?: {
                 [key: string]: number;
             };
+            /**
+             * Exclude
+             * @description (sample, target) measurements left out by hand; reported as excluded
+             */
+            exclude?: components["schemas"]["ExcludeKey"][];
         };
         /** MobilityDiffOut */
         MobilityDiffOut: {
@@ -795,11 +882,60 @@ export interface components {
              *       "threshold_on": "corrected"
              *     } */
             query: components["schemas"]["Query"];
+            /**
+             * Rt Offsets
+             * @description dataset_id -> RT shift in minutes
+             */
+            rt_offsets?: {
+                [key: string]: number;
+            };
         };
         /** MobilogramsOut */
         MobilogramsOut: {
             /** Series */
             series: components["schemas"]["MobilogramOut"][];
+        };
+        /** MzMobilityMapIn */
+        MzMobilityMapIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Rt Ranges
+             * @description one map per RT window
+             */
+            rt_ranges: components["schemas"]["Window"][];
+            /** Mz Range */
+            mz_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Mz Bins
+             * @default 400
+             */
+            mz_bins: number;
+            /**
+             * Mobility Bins
+             * @default 150
+             */
+            mobility_bins: number;
+        };
+        /** MzMobilityMapOut */
+        MzMobilityMapOut: {
+            /** Rt Start */
+            rt_start: number;
+            /** Rt End */
+            rt_end: number;
+            /** Mz */
+            mz: number[];
+            /** Mobility */
+            mobility: number[];
+            /** Z */
+            z: number[][];
+        };
+        /** MzMobilityMapsOut */
+        MzMobilityMapsOut: {
+            /** Maps */
+            maps: components["schemas"]["MzMobilityMapOut"][];
         };
         /** PeakOut */
         PeakOut: {
@@ -868,6 +1004,49 @@ export interface components {
              * @enum {string}
              */
             threshold_on: "corrected" | "raw";
+            /**
+             * Mobility Range
+             * @description [low, high] 1/K0: only these mobility bins enter mobilograms and statistics
+             */
+            mobility_range?: number[] | null;
+        };
+        /** RtMobilityMapIn */
+        RtMobilityMapIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Targets
+             * @description intensity of all targets is summed
+             */
+            targets: components["schemas"]["Target"][];
+            /** @default {
+             *       "value": 0.02,
+             *       "unit": "Da"
+             *     } */
+            tolerance: components["schemas"]["Tolerance"];
+            /** Rt Range */
+            rt_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Rt Bins
+             * @default 200
+             */
+            rt_bins: number;
+            /**
+             * Mobility Bins
+             * @default 120
+             */
+            mobility_bins: number;
+        };
+        /** RtMobilityMapOut */
+        RtMobilityMapOut: {
+            /** Rt */
+            rt: number[];
+            /** Mobility */
+            mobility: number[];
+            /** Z */
+            z: number[][];
         };
         /** SdkStatusOut */
         SdkStatusOut: {
@@ -894,6 +1073,69 @@ export interface components {
             x: number[];
             /** Y */
             y: number[];
+        };
+        /** Smoothing */
+        Smoothing: {
+            /**
+             * Method
+             * @default none
+             * @enum {string}
+             */
+            method: "none" | "savgol" | "gaussian";
+            /**
+             * Points
+             * @description Savitzky-Golay window (points)
+             * @default 5
+             */
+            points: number;
+            /**
+             * Sigma
+             * @description Gaussian sigma (points)
+             * @default 1
+             */
+            sigma: number;
+        };
+        /** SpectraOut */
+        SpectraOut: {
+            /** Spectra */
+            spectra: components["schemas"]["SpectrumOut"][];
+        };
+        /** SpectrumIn */
+        SpectrumIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Rt Ranges
+             * @description one spectrum per RT window
+             */
+            rt_ranges: components["schemas"]["Window"][];
+            /** Mz Range */
+            mz_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Bin Width
+             * @default 0.01
+             */
+            bin_width: number;
+            /**
+             * Max Points
+             * @default 4000
+             */
+            max_points: number;
+        };
+        /** SpectrumOut */
+        SpectrumOut: {
+            /** Rt Start */
+            rt_start: number;
+            /** Rt End */
+            rt_end: number;
+            /** N Frames */
+            n_frames: number;
+            /** Mz */
+            mz: number[];
+            /** Intensity */
+            intensity: number[];
         };
         /** Stats */
         Stats: {
@@ -1482,6 +1724,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PeaksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_rt_mobility_map_api_signals_rt_mobility_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RtMobilityMapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RtMobilityMapOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_spectrum_api_signals_spectrum_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpectrumIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpectraOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_mz_mobility_map_api_signals_mz_mobility_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MzMobilityMapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MzMobilityMapsOut"];
                 };
             };
             /** @description Validation Error */

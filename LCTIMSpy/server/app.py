@@ -67,7 +67,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.lctims = state
     app.add_middleware(SecurityMiddleware, token=settings.token,
-                       allowed_hosts=settings.allowed_hosts)
+                       allowed_hosts=settings.allowed_hosts, build_id=_build_id())
 
     @app.exception_handler(LCTIMSError)
     async def lctims_error(request: Request, exc: LCTIMSError):
@@ -90,7 +90,19 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     if (STATIC_DIR / "index.html").is_file():
         from fastapi.staticfiles import StaticFiles
 
-        app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+        class Frontend(StaticFiles):
+            """Hashed assets are immutable; index.html must be revalidated, or an
+            upgraded app keeps loading the previous build's bundle from cache."""
+
+            async def get_response(self, path, scope):
+                response = await super().get_response(path, scope)
+                if path.replace("\\", "/").startswith("assets/"):
+                    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                else:
+                    response.headers["Cache-Control"] = "no-cache"
+                return response
+
+        app.mount("/", Frontend(directory=STATIC_DIR, html=True), name="static")
     else:
         @app.get("/", include_in_schema=False)
         async def no_frontend():
@@ -98,6 +110,15 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                                  "docs": "/api/docs"})
 
     return app
+
+
+def _build_id() -> str | None:
+    """Short id of the built UI (from index.html's size and mtime), or None if not built."""
+    index = STATIC_DIR / "index.html"
+    if not index.is_file():
+        return None
+    st = index.stat()
+    return format(hash((st.st_size, st.st_mtime_ns)) & 0xFFFFFFFF, "08x")
 
 
 def not_found(what: str, ident: str) -> HTTPException:
