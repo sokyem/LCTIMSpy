@@ -313,6 +313,22 @@ export interface CandidateDetail {
   note: string | null;
 }
 
+/** POST to an endpoint that answers with a file, and save it. */
+export async function downloadPost(path: string, body: unknown, fallbackName = "download"): Promise<void> {
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    const { message, remediation } = describe(safeJson(await res.text()), res.statusText);
+    throw new ApiError(res.status, message, remediation);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  saveBlob(await res.blob(), name);
+}
+
 /** GET a file the server offers as a download and save it. */
 export async function downloadGet(path: string): Promise<void> {
   const res = await fetch(`/api${path}`, { credentials: "same-origin" });

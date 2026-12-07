@@ -1,12 +1,14 @@
-import { Database, FlaskConical, LayoutDashboard, Radar, Settings, Waves } from "lucide-react";
+import { Database, FlaskConical, FolderKanban, LayoutDashboard, Radar, Settings, Waves } from "lucide-react";
 
 import { useServerState } from "./api/events";
 import { JobBar } from "./components/JobBar";
 import { Banner } from "./components/ui";
 import { useDarkMode } from "./lib/theme";
+import { useDoc } from "./doc/docStore";
 import { enabledTargets, useReadySamples, useStore, type View } from "./store";
 import { DatasetsView } from "./views/DatasetsView";
 import { DiscoveryView } from "./views/DiscoveryView";
+import { DocumentView } from "./views/document/DocumentView";
 import { SettingsView } from "./views/SettingsView";
 import { TargetsView } from "./views/TargetsView";
 import { WorkspaceView } from "./views/workspace/WorkspaceView";
@@ -26,6 +28,7 @@ export function App() {
   const ready = useReadySamples().length;
   const targets = useStore((s) => s.targets);
   const windows = useStore((s) => s.windows);
+  const doc = useDoc((s) => s.status);
 
   const done: Record<View, boolean> = {
     datasets: ready > 0,
@@ -33,6 +36,7 @@ export function App() {
     workspace: windows.length >= 2,
     settings: false,
     discovery: false,
+    document: false,
   };
   const hint: Partial<Record<View, string>> = {
     datasets: ready ? `${ready} ready` : undefined,
@@ -49,6 +53,17 @@ export function App() {
           </span>
           LCTIMSpy
         </div>
+        <button
+          className="nav-item"
+          aria-current={view === "document" ? "page" : undefined}
+          onClick={() => setView("document")}
+          title="Targets, replicates and peaks in one project (Skyline-style)"
+        >
+          <FolderKanban size={16} aria-hidden style={{ marginLeft: 2, marginRight: 2 }} />
+          Project
+          {doc.open && <span className="nav-hint">{doc.dirty ? "unsaved" : "open"}</span>}
+        </button>
+        <div className="nav-section" aria-hidden>Step by step</div>
         {STEPS.map((s, i) => (
           <button
             key={s.view}
@@ -82,7 +97,8 @@ export function App() {
           Settings
         </button>
       </nav>
-      <main className="main" id="main">
+      <main className={`main ${view === "document" ? "main-fill" : ""}`} id="main">
+        {view === "document" && <DocumentView />}
         {view === "datasets" && <DatasetsView />}
         {view === "targets" && <TargetsView />}
         {view === "workspace" && <WorkspaceView />}

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..app import AppState, get_state
+from .system import _require_browse
 
 router = APIRouter(tags=["project"])
 
@@ -99,11 +100,15 @@ def new_project(body: NewProjectIn, state: AppState = Depends(get_state)):
 
 @router.post("/project/open")
 def open_project(body: OpenProjectIn, state: AppState = Depends(get_state)):
+    # Paths are absolute: like the filesystem browser, off on a shared server.
+    _require_browse(state)
     return state.projects.open(body.path, recover=body.recover)
 
 
 @router.post("/project/save")
 def save_project(body: SaveProjectIn, state: AppState = Depends(get_state)):
+    if body.path is not None:
+        _require_browse(state)
     return state.projects.save(body.path)
 
 
@@ -114,6 +119,7 @@ def close_project(body: CloseProjectIn, state: AppState = Depends(get_state)):
 
 @router.get("/project/recent")
 def recent_projects(state: AppState = Depends(get_state)):
+    _require_browse(state)
     return state.projects.recent()
 
 

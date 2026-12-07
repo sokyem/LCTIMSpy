@@ -6,7 +6,7 @@ import { freeSlot, MAX_WINDOWS } from "./lib/palette";
 import type { RtWindow } from "./lib/relayout";
 import { type ExcludeKey, toggleKey } from "./lib/workspace";
 
-export type View = "datasets" | "targets" | "workspace" | "settings" | "discovery";
+export type View = "document" | "datasets" | "targets" | "workspace" | "settings" | "discovery";
 export type SmoothMethod = "none" | "savgol" | "gaussian";
 
 /** How the workspace draws things. Display only: never changes a number in the results. */

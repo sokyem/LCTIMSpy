@@ -210,3 +210,15 @@ def test_quantify_cli(env, tmp_path):
     assert len(df) == 48 and df["total_area"].notna().all()
     assert len(pd.read_csv(trans)) == 144
     assert path.with_name(STUDY_PROJECT) == path
+
+
+def test_project_paths_follow_the_browse_switch(tmp_path):
+    """Opening, saving to and listing paths is off where the filesystem browser is."""
+    settings = ServerSettings(cache_dir=tmp_path / "cache", state_dir=tmp_path / "state",
+                              scratch_dir=tmp_path / "scratch", token=TOKEN, browse_enabled=False)
+    with TestClient(create_app(settings), headers=AUTH) as c:
+        c.post("/api/project/new", json={"name": "x"})
+        assert c.post("/api/project/save", json={"path": str(tmp_path / "x.lctims")}).status_code == 403
+        assert c.post("/api/project/open", json={"path": str(tmp_path / "x.lctims")}).status_code == 403
+        assert c.get("/api/project/recent").status_code == 403
+        assert not (tmp_path / "x.lctims").exists()
