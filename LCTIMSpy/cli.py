@@ -6,6 +6,8 @@
     lctimspy serve [--open]          run the local web server for the GUI
     lctimspy desktop                 open the GUI in a native window
     lctimspy cache list|clear|remove KEY|sweep
+    lctimspy project validate FILE.lctims
+    lctimspy project import-session SESSION.json -o FILE.lctims
 """
 
 from __future__ import annotations
@@ -374,6 +376,47 @@ def cmd_cache(args) -> int:
     return 0
 
 
+# ---- project files ----------------------------------------------------------
+
+def _registry_datasets() -> list[dict]:
+    """The GUI's dataset list ({id, name, group}), read-only; empty if there is none."""
+    import json
+
+    from .server.settings import data_dir
+
+    try:
+        raw = json.loads((data_dir() / "server" / "datasets.json").read_text(encoding="utf-8"))
+        return [{"id": d["id"], "name": d.get("name"), "group": d.get("group")} for d in raw]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def cmd_project(args) -> int:
+    import json
+
+    from .core.project import ProjectError, load_project, migrate_session_v1, save_project
+
+    try:
+        if args.project_cmd == "validate":
+            p = load_project(args.file)
+            n_mol = sum(len(g.molecules) for g in p.groups)
+            n_pre = sum(1 for _ in p.precursors())
+            n_peaks = sum(len(v) for v in p.peaksets.values())
+            print(f"{args.file}: OK - {len(p.groups)} groups, {n_mol} molecules, {n_pre} precursors, "
+                  f"{len(p.replicates)} replicates, {len(p.conditions)} conditions, {n_peaks} peaks")
+        elif args.project_cmd == "import-session":
+            session = json.loads(Path(args.session).read_text(encoding="utf-8"))
+            p = migrate_session_v1(session, _registry_datasets(), name=Path(args.out).stem)
+            print(f"Wrote {save_project(p, args.out)}")
+    except FileNotFoundError as exc:
+        print(f"Not found: {exc.filename}", file=sys.stderr)
+        return 1
+    except (ProjectError, ValueError) as exc:
+        print(f"Invalid project: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lctimspy", description=__doc__.split("\n\n")[0])
     parser.add_argument("--version", action="version", version=f"LCTIMSpy {__version__}")
@@ -437,6 +480,14 @@ def build_parser() -> argparse.ArgumentParser:
     csub.add_parser("sweep", help="delete temp folders left by killed extractions")
     csub.add_parser("remove").add_argument("key")
     p.set_defaults(func=cmd_cache)
+
+    p = sub.add_parser("project", help="check or create project files (*.lctims)")
+    psub = p.add_subparsers(dest="project_cmd", required=True)
+    psub.add_parser("validate", help="check a project file").add_argument("file")
+    ip = psub.add_parser("import-session", help="turn a saved GUI session (JSON) into a project")
+    ip.add_argument("session")
+    ip.add_argument("-o", "--out", required=True, help="project file to write")
+    p.set_defaults(func=cmd_project)
     return parser
 
 

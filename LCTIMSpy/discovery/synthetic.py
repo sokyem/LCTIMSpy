@@ -21,18 +21,9 @@ from pathlib import Path
 
 import numpy as np
 
-PROTON = 1.007276466812
-NEUTRON = 1.0033548378           # 13C - 12C, the dominant isotope spacing
-# Expected number of +1 Da heavy atoms per Da of averagine peptide
-# (C 4.9384, H 7.7583, N 1.3577, O 1.4773, S 0.0417 per 111.1254 Da).
-AVERAGINE_LAMBDA_PER_DA = 0.000536
-
-
-def averagine_pattern(neutral_mass: float, n: int = 5) -> np.ndarray:
-    """Relative isotope intensities (Poisson approximation), normalized to max = 1."""
-    lam = AVERAGINE_LAMBDA_PER_DA * neutral_mass
-    p = np.array([math.exp(-lam) * lam**k / math.factorial(k) for k in range(n)])
-    return p / p.max()
+# Re-exported: discovery modules import these from here.
+from ..core.chem import NEUTRON, PROTON  # noqa: F401
+from ..core.isotopes import averagine_pattern  # noqa: F401
 
 
 @dataclass(frozen=True)
