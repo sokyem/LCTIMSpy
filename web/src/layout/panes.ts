@@ -7,6 +7,7 @@ import { GroupComparisonPane } from "../panes/GroupComparison";
 import { IsomerSummaryPane } from "../panes/IsomerSummary";
 import { IsotopesPane } from "../panes/Isotopes";
 import { MobilogramPane } from "../panes/Mobilogram";
+import { MsmsPane } from "../panes/Msms";
 import { MzMobilityMapPane } from "../panes/MzMobilityMap";
 import { PeakMapPane } from "../panes/PeakMap";
 import { ReplicateComparisonPane } from "../panes/ReplicateComparison";
@@ -30,6 +31,7 @@ export const PANES: PaneDef[] = [
   { id: "mobilogram", title: "Mobilogram", component: MobilogramPane },
   { id: "isotopes", title: "Isotopes", component: IsotopesPane },
   { id: "spectrum", title: "Spectrum", component: SpectrumPane },
+  { id: "msms", title: "MS/MS", component: MsmsPane },
   { id: "mzmap", title: "m/z × 1/K0", component: MzMobilityMapPane },
   { id: "compare", title: "Replicate comparison", component: ReplicateComparisonPane },
   { id: "boxes", title: "Per condition", component: ConditionBoxesPane },
@@ -38,8 +40,8 @@ export const PANES: PaneDef[] = [
   { id: "results", title: "Results", component: ResultsGridPane },
 ];
 
-// v3: phase 5 panes (an older layout would hide them).
-export const LAYOUT_KEY = "lctimspy-layout-v3";
+// v4: the MS/MS pane (an older layout would hide it).
+export const LAYOUT_KEY = "lctimspy-layout-v4";
 
 const add = (api: DockviewApi, id: string, position?: { referencePanel: string; direction: "left" | "right" | "above" | "below" | "within" },
              size?: { initialWidth?: number; initialHeight?: number }) => {
@@ -49,7 +51,7 @@ const add = (api: DockviewApi, id: string, position?: { referencePanel: string; 
 
 /**
  * Targets and replicates on the left; chromatograms in the middle (tabbed with
- * the replicate, condition and group comparisons) with the results below; the
+ * the replicate, condition and group comparisons and the MS/MS) with the results below; the
  * selected peak's mobility views on the right.
  */
 export function defaultLayout(api: DockviewApi): void {
@@ -58,6 +60,7 @@ export function defaultLayout(api: DockviewApi): void {
   add(api, "compare", { referencePanel: "chromatograms", direction: "within" });
   add(api, "boxes", { referencePanel: "chromatograms", direction: "within" });
   add(api, "volcano", { referencePanel: "chromatograms", direction: "within" });
+  add(api, "msms", { referencePanel: "chromatograms", direction: "within" });
   add(api, "targets", { referencePanel: "chromatograms", direction: "left" }, { initialWidth: 300 });
   add(api, "replicates", { referencePanel: "targets", direction: "below" }, { initialHeight: 240 });
   add(api, "peakmap", { referencePanel: "chromatograms", direction: "right" }, { initialWidth: 400 });

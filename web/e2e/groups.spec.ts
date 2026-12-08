@@ -16,7 +16,7 @@ test("experimental design and group comparison", async ({ page }) => {
 
   await page.goto("/?token=e2e");
   await page.getByRole("button", { name: /^Project/ }).click();
-  await page.getByRole("button", { name: "Pick peaks" }).click();
+  await page.getByRole("button", { name: "Pick peaks", exact: true }).click();
 
   // ---- the volcano: the planted changes come out, in the condition's colour
   await page.locator(".dv-tab").filter({ hasText: "Group comparison" }).click();

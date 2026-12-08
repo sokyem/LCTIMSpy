@@ -2,6 +2,7 @@
 statistics, the integrate worker job, targets, chemistry and the quantify CLI."""
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -148,6 +149,43 @@ def test_statistics_and_export(env):
     assert "\tCont_1\t" in tsv.text.splitlines()[0]
 
 
+def test_msms_spectra_and_annotation(env):
+    c, *_ = env
+    doc = c.get("/api/project").json()["project"]
+    group = doc["groups"][0]                                  # VYPDGAGVK: isomers apart in RT
+    asp, iso = group["molecules"]
+    pid = iso["precursors"][0]["id"]                          # isoAsp 2+
+    r = c.get(f"/api/msms/{pid}/spectra").json()
+    spectra = r["spectra"]
+    assert r["extracted"] == 6 and spectra
+    # Each spectrum belongs to the isomer whose RT peak holds it.
+    mine = [s for s in spectra if s["molecule_id"] == iso["id"]]
+    theirs = [s for s in spectra if s["molecule_id"] == asp["id"]]
+    assert mine and theirs
+    assert max(s["rt"] for s in mine) < min(s["rt"] for s in theirs)    # isoAsp elutes first
+    assert all(not s["ambiguous"] for s in mine + theirs)
+    assert {s["replicate"] for s in mine} == {"Cont_1", "Cont_2", "Cont_3", "Stre_1", "Stre_2", "Stre_3"}
+
+    best = max((s for s in mine if s["replicate"] == "Cont_1"), key=lambda s: s["intensity"])
+    body = {"precursor_id": pid, "replicate_id": best["replicate_id"], "spectrum_id": best["spectrum_id"]}
+    a = c.post("/api/msms/annotate", json=body).json()
+    assert a["sequence"] == "VYPD[isoAsp]GAGVK" and a["charge"] == 2
+    assert a["summary"]["explained_fraction"] > 0.9
+    assert a["summary"]["series"]["b"] and a["summary"]["series"]["y"]
+    labelled = [p for p in a["peaks"] if p["label"]]
+    assert all(abs(p["ppm"]) <= 20 for p in labelled)
+    assert {p["label"] for p in labelled} >= {"y1+", "b2+"}
+    assert [x["aa"] for x in a["residues"]] == list("VYPDGAGVK") and a["residues"][3]["mods"] == ["isoAsp"]
+    # As the other isomer: the same b/y masses (isoAsp and Asp are isobaric fragments too).
+    other = c.post("/api/msms/annotate", json={**body, "molecule_id": asp["id"], "ion_types": ["b", "y", "a"],
+                                               "losses": ["H2O"]}).json()
+    assert other["sequence"] == "VYPDGAGVK" and other["summary"]["explained_fraction"] > 0.9
+    assert any(i["ion_type"] == "a" for i in other["ions"])
+    assert c.post("/api/msms/annotate", json={**body, "spectrum_id": 10**9}).status_code == 404
+    assert c.post("/api/msms/annotate", json={**body, "ion_types": ["q"]}).status_code == 422
+    assert c.get("/api/msms/nope/spectra").status_code == 404
+
+
 def test_save_reopen_keeps_results(env):
     c, path, root, _ = env
     out = root / "saved" / "study_copy.lctims"
@@ -172,7 +210,13 @@ def test_integrate_job_in_a_worker(env):
     assert job["kind"] == "integrate"
     done = wait_job(c, job["id"])
     assert done["state"] == "done", done
-    assert done["result"]["integrated"] == 24
+    # "done" shows before the job manager's callback has merged the picks into the
+    # document; the result gains "merged" once it has.
+    deadline = time.monotonic() + 30
+    while "merged" not in (done.get("result") or {}) and time.monotonic() < deadline:
+        time.sleep(0.1)
+        done = c.get(f"/api/jobs/{job['id']}").json()
+    assert done["result"]["integrated"] == 24 and done["result"]["merged"] == 24
     status = c.get("/api/project/status").json()
     assert status["undo_label"].startswith("Auto-pick")
     rows = c.get("/api/results/precursors").json()["rows"]

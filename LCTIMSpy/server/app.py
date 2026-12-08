@@ -105,11 +105,11 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     async def value_error(request: Request, exc: ValueError):
         return JSONResponse(status_code=422, content={"error": "ValueError", "detail": str(exc)})
 
-    from .routers import analysis, datasets, discovery, project, quant, system
+    from .routers import analysis, datasets, discovery, msms, project, quant, system
     from .routers import jobs as jobs_router
 
     for router in (system.router, datasets.router, jobs_router.router, analysis.router,
-                   discovery.router, project.router, quant.router):
+                   discovery.router, project.router, quant.router, msms.router):
         app.include_router(router, prefix="/api")
 
     if (STATIC_DIR / "index.html").is_file():
