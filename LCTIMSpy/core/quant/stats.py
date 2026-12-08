@@ -188,9 +188,12 @@ def group_comparison(df: pd.DataFrame, project: Project, metric: str = "normaliz
             p = (float(sps.ttest_ind(b, a, equal_var=False).pvalue)
                  if len(a) >= 2 and len(b) >= 2 else np.nan)
             rows.append({
-                "group": first["group"], "molecule": first["molecule"],
+                "group_id": first["group_id"], "group": first["group"],
+                "molecule_id": first["molecule_id"], "molecule": first["molecule"],
                 "isomer_label": first["isomer_label"], "precursor_id": pid,
-                "charge": first["charge"], "control": control.name, "condition": c.name,
+                "charge": first["charge"], "adduct": first["adduct"],
+                "control_id": control.id, "control": control.name,
+                "condition_id": c.id, "condition": c.name,
                 "n_control": len(a), "n_condition": len(b),
                 "log2_fc": float(b.mean() - a.mean()) if len(a) and len(b) else np.nan,
                 "p_value": p, "anova_p": anova_p})

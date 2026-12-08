@@ -67,6 +67,15 @@ const notifyErr = (e: unknown) =>
   useStore.getState().notify("err", e instanceof ApiError ? e.message : String(e));
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Edits, undo and redo go to the server one at a time: each is sent with the
+// revision the previous one produced, so two quick clicks do not conflict.
+let editChain: Promise<unknown> = Promise.resolve();
+function queued<T>(run: () => Promise<T>): Promise<T> {
+  const next = editChain.then(run, run);
+  editChain = next.catch(() => {});
+  return next;
+}
 let loadSeq = 0;
 let resultsSeq = 0;
 
@@ -144,7 +153,7 @@ export const useDoc = create<DocState>()((set, get) => ({
     }
   },
 
-  edit: async (ops, label) => {
+  edit: (ops, label) => queued(async () => {
     try {
       const r = await api.post<EditResponse>("/project/ops", { base_rev: get().status.rev, ops, label });
       get().applyResponse(r);
@@ -156,9 +165,9 @@ export const useDoc = create<DocState>()((set, get) => ({
       } else notifyErr(e);
       return false;
     }
-  },
+  }),
 
-  undo: async () => {
+  undo: () => queued(async () => {
     if (!get().status.can_undo) return;
     try {
       get().applyResponse(await api.post<EditResponse>("/project/undo", {}));
@@ -166,9 +175,9 @@ export const useDoc = create<DocState>()((set, get) => ({
       notifyErr(e);
       void get().load();
     }
-  },
+  }),
 
-  redo: async () => {
+  redo: () => queued(async () => {
     if (!get().status.can_redo) return;
     try {
       get().applyResponse(await api.post<EditResponse>("/project/redo", {}));
@@ -176,7 +185,7 @@ export const useDoc = create<DocState>()((set, get) => ({
       notifyErr(e);
       void get().load();
     }
-  },
+  }),
 
   onEvent: (type, data) => {
     if (type === "project_results") {

@@ -86,7 +86,9 @@ class ExportResultsIn(BaseModel):
     table: Literal["precursors", "transitions", "replicates", "groups", "isomers"] = "precursors"
     format: Literal["csv", "tsv"] = "csv"
     pivot: bool = False
-    metric: str = "total_area"
+    metric: Literal["total_area", "normalized_area", "height", "apex_rt", "fwhm", "mean_im",
+                    "apex_im", "ccs", "idotp", "ppm_error"] = "total_area"
+    control_id: str | None = None      # groups: the condition to compare against
 
 
 # ---- helpers ------------------------------------------------------------------------------
@@ -404,7 +406,7 @@ def results_export(body: ExportResultsIn, state: AppState = Depends(get_state)):
     elif body.table == "replicates":
         table = replicate_summary(df)
     elif body.table == "groups":
-        table = group_comparison(df, project)
+        table = group_comparison(df, project, body.metric, body.control_id)
     else:
         table = isomer_comparison(df)
     buf = io.StringIO()

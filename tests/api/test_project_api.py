@@ -138,8 +138,12 @@ def test_statistics_and_export(env):
     assert len(reps) == 16 and all(r["apex_rt_n"] == 3 for r in reps)
     iso = c.post("/api/stats/isomers").json()["rows"]
     assert len(iso) == 4
-    csv = c.post("/api/results/export", json={"table": "groups"})
-    assert csv.status_code == 200 and csv.text.startswith("group,molecule")
+    csv = c.post("/api/results/export", json={"table": "groups", "metric": "normalized_area"})
+    assert csv.status_code == 200 and csv.text.startswith("group_id,group,molecule_id,molecule")
+    control = next(g["condition_id"] for g in groups)            # the non-control condition
+    flipped = c.post("/api/results/export", json={"table": "groups", "control_id": control}).text
+    assert ",Stressed,c_" in flipped.splitlines()[1] and ",Control," in flipped.splitlines()[1]
+    assert c.post("/api/results/export", json={"table": "groups", "metric": "bogus"}).status_code == 422
     tsv = c.post("/api/results/export", json={"table": "precursors", "format": "tsv", "pivot": True})
     assert "\tCont_1\t" in tsv.text.splitlines()[0]
 

@@ -1151,3 +1151,9 @@ table.grid-table tr.sel td { background: var(--primary-soft); color: var(--prima
 table.grid-table tr.row-ref td { border-top: 1px solid var(--border-strong); }
 .pane .plot-fill { min-height: 200px; }
 .pane-scroll > .plot-fill { height: calc(100% - 2px); }
+
+/* Replicates › Design: the conditions editor above the runs */
+.pane .design { border-bottom: 1px solid var(--border); }
+.pane .design .input-sm { min-width: 0; }
+.pane .design .row { flex-wrap: nowrap; }
+.pane .design td .input-sm { flex: 1; width: auto; min-width: 70px; max-width: 180px; }

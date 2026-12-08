@@ -2,6 +2,8 @@ import type { DockviewApi } from "dockview-react";
 import type { FunctionComponent } from "react";
 
 import { ChromatogramTilesPane } from "../panes/ChromatogramTiles";
+import { ConditionBoxesPane } from "../panes/ConditionBoxes";
+import { GroupComparisonPane } from "../panes/GroupComparison";
 import { IsomerSummaryPane } from "../panes/IsomerSummary";
 import { IsotopesPane } from "../panes/Isotopes";
 import { MobilogramPane } from "../panes/Mobilogram";
@@ -30,12 +32,14 @@ export const PANES: PaneDef[] = [
   { id: "spectrum", title: "Spectrum", component: SpectrumPane },
   { id: "mzmap", title: "m/z × 1/K0", component: MzMobilityMapPane },
   { id: "compare", title: "Replicate comparison", component: ReplicateComparisonPane },
+  { id: "boxes", title: "Per condition", component: ConditionBoxesPane },
+  { id: "volcano", title: "Group comparison", component: GroupComparisonPane },
   { id: "isomers", title: "Isomers", component: IsomerSummaryPane },
   { id: "results", title: "Results", component: ResultsGridPane },
 ];
 
-// v2: phase 4 panes (a v1 layout would hide them).
-export const LAYOUT_KEY = "lctimspy-layout-v2";
+// v3: phase 5 panes (an older layout would hide them).
+export const LAYOUT_KEY = "lctimspy-layout-v3";
 
 const add = (api: DockviewApi, id: string, position?: { referencePanel: string; direction: "left" | "right" | "above" | "below" | "within" },
              size?: { initialWidth?: number; initialHeight?: number }) => {
@@ -44,13 +48,16 @@ const add = (api: DockviewApi, id: string, position?: { referencePanel: string; 
 };
 
 /**
- * Targets and replicates on the left; chromatograms in the middle with the
- * results below; the selected peak's mobility views on the right.
+ * Targets and replicates on the left; chromatograms in the middle (tabbed with
+ * the replicate, condition and group comparisons) with the results below; the
+ * selected peak's mobility views on the right.
  */
 export function defaultLayout(api: DockviewApi): void {
   api.clear();
   add(api, "chromatograms");
   add(api, "compare", { referencePanel: "chromatograms", direction: "within" });
+  add(api, "boxes", { referencePanel: "chromatograms", direction: "within" });
+  add(api, "volcano", { referencePanel: "chromatograms", direction: "within" });
   add(api, "targets", { referencePanel: "chromatograms", direction: "left" }, { initialWidth: 300 });
   add(api, "replicates", { referencePanel: "targets", direction: "below" }, { initialHeight: 240 });
   add(api, "peakmap", { referencePanel: "chromatograms", direction: "right" }, { initialWidth: 400 });
