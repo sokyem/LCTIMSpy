@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
 
-from ...core.config import ExtractionConfig
+from ...core.io.extract import default_config
 from ..app import AppState, get_state, not_found
 from ..events import Event
 from ..schemas import CopyJobIn, ExtractJobIn, JobOut
@@ -34,7 +34,7 @@ def start_extract(body: ExtractJobIn, state: AppState = Depends(get_state)):
         "kind": "extract",
         "path": str(ds.source),
         "cache_dir": str(state.cache.root),
-        "config": ExtractionConfig(mobility_bin_width=body.mobility_bin_width).to_dict(),
+        "config": default_config(ds.source, body.mobility_bin_width).to_dict(),
         "force": body.force,
         **state.settings.worker_spec_extra,
     }

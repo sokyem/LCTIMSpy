@@ -6,6 +6,8 @@
     lctimspy serve [--open]          run the local web server for the GUI
     lctimspy desktop                 open the GUI in a native window
     lctimspy cache list|clear|remove KEY|sweep
+    lctimspy project validate FILE.lctims
+    lctimspy project import-session SESSION.json -o FILE.lctims
 """
 
 from __future__ import annotations
@@ -121,11 +123,9 @@ def cmd_extract(args) -> int:
     from .core.errors import CancelledError, LCTIMSError
     from .core.io.cache import Cache
     from .core.io.extract import extract_to_cache
+    from .core.io.ms2 import has_ms2_frames
     from .core.io.paths import is_network_path
 
-    config = ExtractionConfig(
-        mobility_bin_width=args.mobility_bin_width, ms1_only=not args.include_msms
-    )
     cache = Cache(args.cache_dir)
     failures = 0
     for path in args.paths:
@@ -133,6 +133,11 @@ def cmd_extract(args) -> int:
             print(f"warning: {path} is on a network drive; extraction will be slower.",
                   file=sys.stderr)
         reporter = BarReporter(Path(path).name)
+        # diaPASEF / prm-PASEF windows are extracted when the run has them.
+        config = ExtractionConfig(
+            mobility_bin_width=args.mobility_bin_width, ms1_only=not args.include_msms,
+            ms2=not args.no_ms2 and has_ms2_frames(path),
+        )
         try:
             entry = extract_to_cache(path, config, cache=cache, force=args.force,
                                      reporter=reporter)
@@ -155,6 +160,12 @@ def cmd_extract(args) -> int:
         if stats.get("frames_failed"):
             print(f"  warning: {stats['frames_failed']} frames failed; first error: "
                   f"{stats['first_error']}", file=sys.stderr)
+        ms2 = stats.get("ms2") or {}
+        if ms2.get("windows"):
+            print(f"  MS2 ({', '.join(ms2.get('kinds', []))}): {ms2['windows']} windows, "
+                  f"{ms2.get('rows', 0):,} points")
+        for note in ms2.get("notes", []):
+            print(f"  note: {note}", file=sys.stderr)
     return 1 if failures else 0
 
 
@@ -374,6 +385,103 @@ def cmd_cache(args) -> int:
     return 0
 
 
+# ---- project files ----------------------------------------------------------
+
+def _registry_datasets() -> list[dict]:
+    """The GUI's dataset list ({id, name, group}), read-only; empty if there is none."""
+    import json
+
+    from .server.settings import data_dir
+
+    try:
+        raw = json.loads((data_dir() / "server" / "datasets.json").read_text(encoding="utf-8"))
+        return [{"id": d["id"], "name": d.get("name"), "group": d.get("group"),
+                 "path": d.get("path"), "local_path": d.get("local_path")} for d in raw]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def cmd_quantify(args) -> int:
+    """Auto-pick (optional) and integrate a project from the cache; write the results."""
+    from .core.io.cache import Cache
+    from .core.io.extract import find_entry
+    from .core.io.paths import validate_source
+    from .core.project import ProjectError, load_project, save_project
+    from .core.quant import keys_for, precursor_table, transition_table
+    from .core.quant.run import quantify
+
+    try:
+        project = load_project(args.project)
+    except FileNotFoundError as exc:
+        print(f"Not found: {exc.filename}", file=sys.stderr)
+        return 1
+    except ProjectError as exc:
+        print(f"Invalid project: {exc}", file=sys.stderr)
+        return 1
+    cache = Cache(args.cache_dir)
+    datasets = {d["id"]: d for d in _registry_datasets()}
+
+    def entry_for(dataset_id: str):
+        d = datasets.get(dataset_id)
+        if d is None:
+            return None
+        src = d.get("local_path") if d.get("local_path") and Path(d["local_path"]).exists() else d.get("path")
+        try:
+            return find_entry(cache, validate_source(src))
+        except Exception:  # noqa: BLE001 - missing or moved data: reported as skipped
+            return None
+
+    keys = keys_for(project)
+
+    def _progress(done, total, _key):
+        print(f"\r{done}/{total} peak sets", end="", file=sys.stderr)
+
+    run = quantify(project, keys, cache, entry_for, pick=args.autopick,
+                   progress=_progress)
+    print(file=sys.stderr)
+    results = {r["key"]: r for r in run.results}
+    table = precursor_table(project, results)
+    table.to_csv(args.out, index=False)
+    print(f"Wrote {args.out}: {len(run.results)} peak sets integrated, {len(run.skipped)} skipped")
+    if args.transitions:
+        transition_table(project, results).to_csv(args.transitions, index=False)
+        print(f"Wrote {args.transitions}")
+    reasons = {}
+    for s in run.skipped:
+        reasons[s["reason"]] = reasons.get(s["reason"], 0) + 1
+    for reason, n in reasons.items():
+        print(f"  skipped {n}: {reason}")
+    if args.save and run.picked:
+        print(f"Saved the picked peaks to {save_project(project, args.project)}")
+    return 0
+
+
+def cmd_project(args) -> int:
+    import json
+
+    from .core.project import ProjectError, load_project, migrate_session_v1, save_project
+
+    try:
+        if args.project_cmd == "validate":
+            p = load_project(args.file)
+            n_mol = sum(len(g.molecules) for g in p.groups)
+            n_pre = sum(1 for _ in p.precursors())
+            n_peaks = sum(len(v) for v in p.peaksets.values())
+            print(f"{args.file}: OK - {len(p.groups)} groups, {n_mol} molecules, {n_pre} precursors, "
+                  f"{len(p.replicates)} replicates, {len(p.conditions)} conditions, {n_peaks} peaks")
+        elif args.project_cmd == "import-session":
+            session = json.loads(Path(args.session).read_text(encoding="utf-8"))
+            p = migrate_session_v1(session, _registry_datasets(), name=Path(args.out).stem)
+            print(f"Wrote {save_project(p, args.out)}")
+    except FileNotFoundError as exc:
+        print(f"Not found: {exc.filename}", file=sys.stderr)
+        return 1
+    except (ProjectError, ValueError) as exc:
+        print(f"Invalid project: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lctimspy", description=__doc__.split("\n\n")[0])
     parser.add_argument("--version", action="version", version=f"LCTIMSpy {__version__}")
@@ -389,6 +497,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mobility-bin-width", type=float, default=0.0005)
     p.add_argument("--include-msms", action="store_true",
                    help="also extract MS/MS frames (default: MS1 only)")
+    p.add_argument("--no-ms2", action="store_true",
+                   help="skip the diaPASEF / prm-PASEF windows (extracted by default when present)")
     p.add_argument("--force", action="store_true", help="re-extract even if cached")
     p.set_defaults(func=cmd_extract)
 
@@ -437,6 +547,23 @@ def build_parser() -> argparse.ArgumentParser:
     csub.add_parser("sweep", help="delete temp folders left by killed extractions")
     csub.add_parser("remove").add_argument("key")
     p.set_defaults(func=cmd_cache)
+
+    p = sub.add_parser("project", help="check or create project files (*.lctims)")
+    psub = p.add_subparsers(dest="project_cmd", required=True)
+    psub.add_parser("validate", help="check a project file").add_argument("file")
+    ip = psub.add_parser("import-session", help="turn a saved GUI session (JSON) into a project")
+    ip.add_argument("session")
+    ip.add_argument("-o", "--out", required=True, help="project file to write")
+    p.set_defaults(func=cmd_project)
+
+    p = sub.add_parser("quantify", help="integrate a project's peaks from the cache; write results CSV")
+    p.add_argument("project", help="project file (*.lctims)")
+    p.add_argument("-o", "--out", required=True, help="precursor results (CSV)")
+    p.add_argument("--transitions", help="also write per-transition results (CSV)")
+    p.add_argument("--autopick", action="store_true",
+                   help="pick peaks automatically first (manual peaks are kept)")
+    p.add_argument("--save", action="store_true", help="write auto-picked peaks back to the project")
+    p.set_defaults(func=cmd_quantify)
     return parser
 
 

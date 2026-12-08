@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api, ApiError, type Dataset, type Job } from "../api/client";
 import { FsBrowser } from "../components/FsBrowser";
+import { addReplicatesToProject } from "../doc/actions";
 import { Banner, Empty } from "../components/ui";
 import { fmtBytes, fmtRt } from "../lib/format";
 import { useStore } from "../store";
@@ -16,7 +17,6 @@ export function DatasetsView() {
   const caps = useStore((s) => s.caps);
   const toggleSelected = useStore((s) => s.toggleSelected);
   const notify = useStore((s) => s.notify);
-  const setView = useStore((s) => s.setView);
   const [adding, setAdding] = useState(false);
 
   const list = Object.values(datasets).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -223,8 +223,10 @@ export function DatasetsView() {
             {selected.length > ready && ` · ${selected.length - ready} still need extraction`}
           </span>
           <span className="spacer" />
-          <button className="btn btn-primary" disabled={ready === 0} onClick={() => setView("targets")}>
-            Next: choose targets
+          <button className="btn btn-primary" disabled={ready === 0}
+                  title="Add the selected, extracted runs to the open project as replicates (a new project if none is open)"
+                  onClick={() => void addReplicatesToProject(list.filter((d) => selected.includes(d.id) && d.cache.status === "cached").map((d) => d.id))}>
+            Next: add to project
           </button>
         </div>
       )}
@@ -241,7 +243,7 @@ function CacheCell({ d, job }: { d: Dataset; job?: Job }) {
     return (
       <span className="badge badge-info">
         <Loader2 size={12} className="spin" aria-hidden />
-        {job.state === "queued" ? "Queued" : p.stage === "finalize" ? `Sorting ${pct}%` : `Extracting ${pct}%`}
+        {job.state === "queued" ? "Queued" : p.stage === "finalize" ? `Sorting ${pct}%` : p.stage?.startsWith("ms2") ? `MS2 windows ${pct}%` : `Extracting ${pct}%`}
       </span>
     );
   }
@@ -252,6 +254,11 @@ function CacheCell({ d, job }: { d: Dataset; job?: Job }) {
         <span className="faint num" style={{ fontSize: 12 }}>
           {fmtBytes(d.cache.bytes)}
         </span>
+        {(d.cache.ms2_windows ?? 0) > 0 && (
+          <span className="badge badge-info" title="MS2 isolation windows extracted: fragment transitions can be quantified">
+            {(d.cache.ms2_kinds ?? []).map((k) => (k === "prm" ? "prm-PASEF" : "diaPASEF")).join(" + ") || "MS2"} · {d.cache.ms2_windows} windows
+          </span>
+        )}
         {(d.cache.frames_failed ?? 0) > 0 && (
           <span className="badge badge-warn" title="Some frames could not be read">
             {d.cache.frames_failed} frames failed

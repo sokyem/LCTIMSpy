@@ -9,6 +9,14 @@ fragment ions (m/z 500.25 and 700.40) eluting at 0.40 and 0.80 min.
 For the Discovery screen there is also a synthetic DDA-PASEF run with known
 isomer pairs (``PASEF_isomers.d``) and a PEAKS export of its PSMs
 (``PASEF_isomers.psms.csv``, next to it in the data folder).
+
+Demo study v2 (the project document): six DDA-PASEF runs, 3 "Control" and 3
+"Stressed" (``study/Cont_1.d`` ...), of two isoAsp/Asp pairs at 2+ and 3+, and
+the project ``study/demo_study.lctims`` over them, which is opened at start-up.
+
+The same study acquired with diaPASEF (``dia/DIA_Cont_1.d`` ...: four runs, MS2
+windows extracted) and its project ``dia/demo_dia.lctims``, whose precursors carry
+y ions as MS2 transitions -- File > Open it to try MS2 fragment chromatograms.
 """
 
 import argparse
@@ -16,9 +24,19 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from LCTIMSpy.core.config import ExtractionConfig
 from LCTIMSpy.core.io.cache import Cache
 from LCTIMSpy.core.io.extract import extract_to_cache
-from LCTIMSpy.discovery.synthetic import Scenario, SyntheticFrameSource, write_synthetic_d
+from LCTIMSpy.core.project import save_project
+from LCTIMSpy.discovery.synthetic import (
+    Scenario,
+    SyntheticFrameSource,
+    demo_project,
+    dia_demo_project,
+    write_demo_study,
+    write_dia_study,
+    write_synthetic_d,
+)
 from LCTIMSpy.server.app import create_app
 from LCTIMSpy.server.registry import DatasetRegistry
 from LCTIMSpy.server.runner import bind_loopback, make_server, url_for
@@ -27,6 +45,8 @@ from tests.api.test_discovery_api import SPECIES, write_peaks_csv
 from tests.conftest import FakeFrameSource, make_fake_d
 
 DISCOVERY_RUN = "PASEF_isomers.d"
+STUDY_PROJECT = "demo_study.lctims"
+DIA_PROJECT = "demo_dia.lctims"
 
 
 def build(root: Path) -> ServerSettings:
@@ -46,7 +66,30 @@ def build(root: Path) -> ServerSettings:
     write_peaks_csv(root / "data" / "PASEF_isomers.psms.csv", SPECIES, run=DISCOVERY_RUN)
     # One more, deliberately not extracted, to show the "Extract" state.
     registry.add(str(make_fake_d(root / "data", "RH5961.d")))
+    build_study(root, cache, registry)
+    build_dia_study(root, cache, registry)
     return settings
+
+
+def build_study(root: Path, cache: Cache, registry: DatasetRegistry) -> Path:
+    """Demo study v2: extracted runs, registered with their condition, and its project."""
+    study = write_demo_study(root / "data" / "study")
+    ids = {}
+    for run in study.runs:
+        extract_to_cache(run.d_path, cache=cache, frame_source=SyntheticFrameSource(run.scenario))
+        ids[run.name] = registry.add(str(run.d_path), group=run.condition).id
+    return save_project(demo_project(study, ids), root / "data" / "study" / STUDY_PROJECT)
+
+
+def build_dia_study(root: Path, cache: Cache, registry: DatasetRegistry) -> Path:
+    """The diaPASEF demo: runs extracted with their MS2 windows, and its project."""
+    study = write_dia_study(root / "data" / "dia")
+    ids = {}
+    for run in study.runs:
+        extract_to_cache(run.d_path, ExtractionConfig(ms2=True), cache=cache,
+                         frame_source=SyntheticFrameSource(run.scenario))
+        ids[run.name] = registry.add(str(run.d_path), group=f"DIA {run.condition}").id
+    return save_project(dia_demo_project(study, ids), root / "data" / "dia" / DIA_PROJECT)
 
 
 def main() -> None:
@@ -62,8 +105,10 @@ def main() -> None:
     settings = build(root)
     settings.token = args.token or None
     sock = bind_loopback(args.port)
+    app = create_app(settings)
+    app.state.lctims.projects.open(root / "data" / "study" / STUDY_PROJECT)
     print(f"LCTIMSpy demo at {url_for(sock, settings.token)}", flush=True)
-    make_server(create_app(settings)).run(sockets=[sock])
+    make_server(app).run(sockets=[sock])
 
 
 if __name__ == "__main__":

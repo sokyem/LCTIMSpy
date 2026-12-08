@@ -46,10 +46,26 @@ class Query(BaseModel):
     baseline_correction: bool = True
     intensity_threshold: float | None = 100
     threshold_on: Literal["corrected", "raw"] = "corrected"
+    mobility_range: list[float] | None = Field(
+        None, min_length=2, max_length=2,
+        description="[low, high] 1/K0: only these mobility bins enter mobilograms and statistics")
+
+    @model_validator(mode="after")
+    def _range_ordered(self):
+        if self.mobility_range is not None and not self.mobility_range[1] > self.mobility_range[0]:
+            raise ValueError("mobility_range high must be above low")
+        return self
 
     def core(self) -> QueryConfig:
+        rng = tuple(self.mobility_range) if self.mobility_range is not None else None
         return QueryConfig(self.tolerance.core(), self.mobilogram_sigma, self.baseline_correction,
-                           self.intensity_threshold, self.threshold_on)
+                           self.intensity_threshold, self.threshold_on, rng)
+
+
+class Smoothing(BaseModel):
+    method: Literal["none", "savgol", "gaussian"] = "none"
+    points: int = Field(5, ge=3, le=101, description="Savitzky-Golay window (points)")
+    sigma: float = Field(1.0, gt=0, le=50, description="Gaussian sigma (points)")
 
 
 class Stats(BaseModel):
@@ -72,6 +88,17 @@ def records(df: pd.DataFrame) -> list[dict]:
             if isinstance(v, float) and math.isnan(v):
                 row[k] = None
     return out
+
+
+def json_safe(value):
+    """A copy of nested dicts and lists with non-finite floats as None (JSON has no NaN)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    return value
 
 
 # ---- system -------------------------------------------------------------------
@@ -129,6 +156,8 @@ class CacheStatus(BaseModel):
     bytes: int | None = None
     created: float | None = None
     frames_failed: int | None = None
+    ms2_windows: int | None = None
+    ms2_kinds: list[str] | None = None
 
 
 class DatasetOut(BaseModel):
@@ -189,6 +218,7 @@ class ChromatogramsIn(BaseModel):
     targets: list[Target] = Field(min_length=1)
     tolerance: Tolerance = Tolerance()
     max_points: int | None = Field(None, ge=10, description="LTTB-downsample each series")
+    smoothing: Smoothing = Smoothing()
 
 
 class SeriesOut(BaseModel):
@@ -227,6 +257,8 @@ class MobilogramsIn(BaseModel):
     targets: list[Target] = Field(min_length=1)
     windows: list[Window] = Field(min_length=1)
     query: Query = Query()
+    rt_offsets: dict[str, float] = Field(default_factory=dict,
+                                         description="dataset_id -> RT shift in minutes")
 
 
 class MobilogramOut(SeriesOut):
@@ -240,6 +272,87 @@ class MobilogramsOut(BaseModel):
     series: list[MobilogramOut]
 
 
+class ExcludeKey(BaseModel):
+    dataset_id: str
+    target_mz: float
+
+
+class RtMobilityMapIn(BaseModel):
+    dataset_id: str
+    targets: list[Target] = Field(min_length=1, description="intensity of all targets is summed")
+    tolerance: Tolerance = Tolerance()
+    rt_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    mobility_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    rt_bins: int = Field(200, ge=10, le=1000)
+    mobility_bins: int = Field(120, ge=10, le=1000)
+
+
+class RtMobilityMapOut(BaseModel):
+    rt: list[float]
+    mobility: list[float]
+    z: list[list[float]]
+
+
+def _ordered_pair(v: list[float] | None, name: str) -> None:
+    if v is not None and not v[1] > v[0]:
+        raise ValueError(f"{name}: high must be above low")
+
+
+class SpectrumIn(BaseModel):
+    dataset_id: str
+    rt_ranges: list[Window] = Field(min_length=1, max_length=4,
+                                    description="one spectrum per RT window")
+    mz_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    mobility_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    bin_width: float = Field(0.01, gt=0, le=5)
+    max_points: int = Field(4000, ge=100, le=50000)
+
+    @model_validator(mode="after")
+    def _ranges(self):
+        _ordered_pair(self.mz_range, "mz_range")
+        _ordered_pair(self.mobility_range, "mobility_range")
+        return self
+
+
+class SpectrumOut(BaseModel):
+    rt_start: float
+    rt_end: float
+    n_frames: int
+    mz: list[float]
+    intensity: list[float]
+
+
+class SpectraOut(BaseModel):
+    spectra: list[SpectrumOut]
+
+
+class MzMobilityMapIn(BaseModel):
+    dataset_id: str
+    rt_ranges: list[Window] = Field(min_length=1, max_length=4, description="one map per RT window")
+    mz_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    mobility_range: list[float] | None = Field(None, min_length=2, max_length=2)
+    mz_bins: int = Field(400, ge=10, le=2000)
+    mobility_bins: int = Field(150, ge=10, le=1000)
+
+    @model_validator(mode="after")
+    def _ranges(self):
+        _ordered_pair(self.mz_range, "mz_range")
+        _ordered_pair(self.mobility_range, "mobility_range")
+        return self
+
+
+class MzMobilityMapOut(BaseModel):
+    rt_start: float
+    rt_end: float
+    mz: list[float]
+    mobility: list[float]
+    z: list[list[float]]
+
+
+class MzMobilityMapsOut(BaseModel):
+    maps: list[MzMobilityMapOut]
+
+
 class MobilityDiffIn(BaseModel):
     dataset_ids: list[str] = Field(min_length=1)
     targets: list[Target] = Field(min_length=1)
@@ -247,6 +360,9 @@ class MobilityDiffIn(BaseModel):
     query: Query = Query()
     rt_offsets: dict[str, float] = Field(default_factory=dict,
                                          description="dataset_id -> RT shift in minutes")
+    exclude: list[ExcludeKey] = Field(
+        default_factory=list,
+        description="(sample, target) measurements left out by hand; reported as excluded")
 
 
 class MobilityDiffOut(BaseModel):

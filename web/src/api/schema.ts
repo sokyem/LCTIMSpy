@@ -251,6 +251,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/signals/rt-mobility-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Rt Mobility Map
+         * @description Summed target intensity binned on retention time x mobility (an LC-IMS heat map).
+         */
+        post: operations["signal_rt_mobility_map_api_signals_rt_mobility_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/spectrum": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Spectrum
+         * @description Summed MS1 spectrum of each RT window (optionally only a 1/K0 range).
+         */
+        post: operations["signal_spectrum_api_signals_spectrum_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/mz-mobility-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signal Mz Mobility Map
+         * @description m/z x 1/K0 intensity map of each RT window: with RT, the run's 4D view.
+         *
+         *     Every window shares one m/z and one mobility range, so maps compare cell by cell.
+         */
+        post: operations["signal_mz_mobility_map_api_signals_mz_mobility_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/signals/mobilograms": {
         parameters: {
             query?: never;
@@ -409,10 +471,657 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project
+         * @description The open document and its revision (``open: false`` when none).
+         */
+        get: operations["get_project_api_project_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Status */
+        get: operations["project_status_api_project_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New Project */
+        post: operations["new_project_api_project_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Project */
+        post: operations["open_project_api_project_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Project */
+        post: operations["save_project_api_project_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Project */
+        post: operations["close_project_api_project_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent Projects */
+        get: operations["recent_projects_api_project_recent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/ops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Ops */
+        post: operations["apply_ops_api_project_ops_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo */
+        post: operations["undo_api_project_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redo */
+        post: operations["redo_api_project_redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/import-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Session
+         * @description A v1 workspace session (saved JSON) as a new, unsaved project.
+         */
+        post: operations["import_session_api_project_import_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/replicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Replicates
+         * @description Add datasets as replicates (one undo step). A dataset's group becomes its
+         *     condition, created if the project has none of that name.
+         */
+        post: operations["add_replicates_api_project_replicates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/targets/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse Targets
+         * @description Preview of pasted targets: isomer groups ready to insert, and per-line errors.
+         */
+        post: operations["parse_targets_api_targets_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/targets/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Targets
+         * @description Parse and insert in one step (one undo step). Lines with errors are skipped
+         *     and reported.
+         */
+        post: operations["add_targets_api_targets_add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/fragments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Fragments
+         * @description Add b/y (etc.) fragment transitions to peptide precursors (one undo step).
+         *
+         *     Ions already present at the same level are skipped; charges above the
+         *     precursor's are left out. New fragments take the colour slots still free at
+         *     their level.
+         */
+        post: operations["add_fragments_api_project_fragments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/precursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chem Precursor
+         * @description Mass, precursor m/z per charge and isotope pattern of a peptide or formula.
+         */
+        post: operations["chem_precursor_api_chem_precursor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/ccs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chem Ccs
+         * @description CCS from 1/K0, or 1/K0 from CCS (Mason-Schamp).
+         */
+        post: operations["chem_ccs_api_chem_ccs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/{precursor_id}/chromatograms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Chromatograms
+         * @description Each transition's XIC in every replicate, with the peak set's peaks and results.
+         *
+         *     At ``level`` ms2 each replicate's traces come from one isolation window (``window``;
+         *     None with a ``note`` when there is none), on that window's own RT axis.
+         */
+        post: operations["quant_chromatograms_api_quant__precursor_id__chromatograms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/{precursor_id}/mobilograms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Mobilograms
+         * @description The summed mobilogram inside each peak's RT bounds (not clipped to its 1/K0 box,
+         *     so the box can be drawn over it).
+         */
+        post: operations["quant_mobilograms_api_quant__precursor_id__mobilograms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/{precursor_id}/rt-im-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Rt Im Map
+         * @description RT x 1/K0 intensity of the precursor's summed transitions in one replicate.
+         */
+        post: operations["quant_rt_im_map_api_quant__precursor_id__rt_im_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/{precursor_id}/isotopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Isotopes
+         * @description Measured isotope areas per replicate (from current results) and the expected pattern.
+         */
+        post: operations["quant_isotopes_api_quant__precursor_id__isotopes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/autopick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Autopick
+         * @description Pick peaks (manual ones are kept) and integrate, in this process: one undo step.
+         */
+        post: operations["quant_autopick_api_quant_autopick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quant/integrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Integrate
+         * @description Integrate the current peaks of a few peak sets in this process.
+         *
+         *     With ``stale_only`` only those whose results are missing or out of date
+         *     (the client sends the peak sets an edit, undo or redo touched).
+         */
+        post: operations["quant_integrate_api_quant_integrate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/integrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Integrate
+         * @description Auto-pick and/or integrate in a worker; results merge when it finishes.
+         */
+        post: operations["start_integrate_api_jobs_integrate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/results/precursors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results Precursors
+         * @description One row per (precursor, replicate); with ``pivot``, one row per precursor and a
+         *     column per replicate holding ``metric``.
+         */
+        get: operations["results_precursors_api_results_precursors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/results/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results Transitions */
+        get: operations["results_transitions_api_results_transitions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/replicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stats Replicates */
+        post: operations["stats_replicates_api_stats_replicates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stats Groups */
+        post: operations["stats_groups_api_stats_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/isomers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stats Isomers */
+        post: operations["stats_isomers_api_stats_isomers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/results/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Results Export */
+        post: operations["results_export_api_results_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/msms/{precursor_id}/spectra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Msms Spectra
+         * @description Every DDA-PASEF spectrum of the precursor's m/z and charge, per replicate, with
+         *     the isomer whose peak it falls in.
+         */
+        get: operations["msms_spectra_api_msms__precursor_id__spectra_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/msms/annotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Msms Annotate
+         * @description One spectrum with its peaks labelled, the theoretical ions, and a summary.
+         */
+        post: operations["msms_annotate_api_msms_annotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnnotateIn */
+        AnnotateIn: {
+            /** Precursor Id */
+            precursor_id: string;
+            /** Replicate Id */
+            replicate_id: string;
+            /** Spectrum Id */
+            spectrum_id: number;
+            /** Molecule Id */
+            molecule_id?: string | null;
+            /**
+             * Ion Types
+             * @default [
+             *       "b",
+             *       "y"
+             *     ]
+             */
+            ion_types: ("a" | "b" | "c" | "x" | "y" | "z")[];
+            /**
+             * Max Charge
+             * @default 2
+             */
+            max_charge: number;
+            /**
+             * Losses
+             * @default []
+             */
+            losses: ("H2O" | "NH3")[];
+            /**
+             * Tol Ppm
+             * @default 20
+             */
+            tol_ppm: number;
+        };
         /** CacheStatus */
         CacheStatus: {
             /**
@@ -430,6 +1139,10 @@ export interface components {
             created?: number | null;
             /** Frames Failed */
             frames_failed?: number | null;
+            /** Ms2 Windows */
+            ms2_windows?: number | null;
+            /** Ms2 Kinds */
+            ms2_kinds?: string[] | null;
         };
         /** CapabilitiesOut */
         CapabilitiesOut: {
@@ -444,6 +1157,51 @@ export interface components {
             browse_enabled: boolean;
             /** Max Concurrent Jobs */
             max_concurrent_jobs: number;
+        };
+        /** ChemCcsIn */
+        ChemCcsIn: {
+            /** Mz */
+            mz: number;
+            /** Charge */
+            charge: number;
+            /** Inv K0 */
+            inv_k0?: number | null;
+            /** Ccs */
+            ccs?: number | null;
+            /**
+             * Gas Mass
+             * @default 28.0134
+             */
+            gas_mass: number;
+            /**
+             * Temp K
+             * @default 305
+             */
+            temp_k: number;
+        };
+        /** ChemPrecursorIn */
+        ChemPrecursorIn: {
+            /** Text */
+            text: string;
+            /**
+             * Charges
+             * @default [
+             *       1,
+             *       2,
+             *       3
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Adduct
+             * @default [M+H]
+             */
+            adduct: string;
+            /**
+             * N Isotopes
+             * @default 4
+             */
+            n_isotopes: number;
         };
         /** ChromatogramsIn */
         ChromatogramsIn: {
@@ -461,11 +1219,25 @@ export interface components {
              * @description LTTB-downsample each series
              */
             max_points?: number | null;
+            /** @default {
+             *       "method": "none",
+             *       "points": 5,
+             *       "sigma": 1
+             *     } */
+            smoothing: components["schemas"]["Smoothing"];
         };
         /** ChromatogramsOut */
         ChromatogramsOut: {
             /** Series */
             series: components["schemas"]["SeriesOut"][];
+        };
+        /** CloseProjectIn */
+        CloseProjectIn: {
+            /**
+             * Discard
+             * @default false
+             */
+            discard: boolean;
         };
         /** CompareIn */
         CompareIn: {
@@ -492,6 +1264,11 @@ export interface components {
             rt_offsets?: {
                 [key: string]: number;
             };
+            /**
+             * Exclude
+             * @description (sample, target) measurements left out by hand; reported as excluded
+             */
+            exclude?: components["schemas"]["ExcludeKey"][];
             /** @default {
              *       "metric": "mobility_difference",
              *       "correction": "bonferroni",
@@ -583,6 +1360,8 @@ export interface components {
             min_annotated_fraction?: number | null;
             /** Min Snr */
             min_snr?: number | null;
+            /** Isotope Min Cosine */
+            isotope_min_cosine?: number | null;
         };
         /** DiscoveryRunIn */
         DiscoveryRunIn: {
@@ -594,6 +1373,13 @@ export interface components {
             psm_engine?: ("peaks" | "msfragger" | "maxquant" | "mzidentml" | "mztab") | null;
             /** @default {} */
             overrides: components["schemas"]["DiscoveryOverrides"];
+        };
+        /** ExcludeKey */
+        ExcludeKey: {
+            /** Dataset Id */
+            dataset_id: string;
+            /** Target Mz */
+            target_mz: number;
         };
         /** ExportIn */
         ExportIn: {
@@ -612,6 +1398,34 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ExportResultsIn */
+        ExportResultsIn: {
+            /**
+             * Table
+             * @default precursors
+             * @enum {string}
+             */
+            table: "precursors" | "transitions" | "replicates" | "groups" | "isomers";
+            /**
+             * Format
+             * @default csv
+             * @enum {string}
+             */
+            format: "csv" | "tsv";
+            /**
+             * Pivot
+             * @default false
+             */
+            pivot: boolean;
+            /**
+             * Metric
+             * @default total_area
+             * @enum {string}
+             */
+            metric: "total_area" | "normalized_area" | "height" | "apex_rt" | "fwhm" | "mean_im" | "apex_im" | "ccs" | "idotp" | "ppm_error";
+            /** Control Id */
+            control_id?: string | null;
+        };
         /** ExtractJobIn */
         ExtractJobIn: {
             /** Dataset Id */
@@ -626,21 +1440,6 @@ export interface components {
              * @default 0.0005
              */
             mobility_bin_width: number;
-        };
-        /** FragmentsIn */
-        FragmentsIn: {
-            /** Peptide */
-            peptide: string;
-            /**
-             * Charges
-             * @default [
-             *       1,
-             *       2
-             *     ]
-             */
-            charges: number[];
-            /** Ions */
-            ions?: string[] | null;
         };
         /** FragmentsOut */
         FragmentsOut: {
@@ -681,6 +1480,28 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** ImportSessionIn */
+        ImportSessionIn: {
+            /** Session */
+            session: {
+                [key: string]: unknown;
+            };
+            /**
+             * Name
+             * @default Imported session
+             */
+            name: string;
+        };
+        /** IntegrateJobIn */
+        IntegrateJobIn: {
+            /** @default {} */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Pick
+             * @default false
+             */
+            pick: boolean;
+        };
         /** JobOut */
         JobOut: {
             /** Id */
@@ -715,6 +1536,76 @@ export interface components {
             /** Log Tail */
             log_tail?: string[] | null;
         };
+        /**
+         * FragmentsIn
+         * @description Fragment-ion transitions to add to peptide precursors.
+         */
+        LCTIMSpy__server__routers__project__FragmentsIn: {
+            /** Base Rev */
+            base_rev: number;
+            /** Precursor Ids */
+            precursor_ids: string[];
+            /**
+             * Ion Types
+             * @default [
+             *       "b",
+             *       "y"
+             *     ]
+             */
+            ion_types: ("a" | "b" | "c" | "x" | "y" | "z")[];
+            /**
+             * Charges
+             * @default [
+             *       1
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Losses
+             * @default []
+             */
+            losses: ("H2O" | "NH3")[];
+            /**
+             * Level
+             * @default ms2
+             * @enum {string}
+             */
+            level: "ms1" | "ms2";
+            /**
+             * Min Ordinal
+             * @default 2
+             */
+            min_ordinal: number;
+            /** Mz Min */
+            mz_min?: number | null;
+            /** Mz Max */
+            mz_max?: number | null;
+            /**
+             * Above Precursor
+             * @default false
+             */
+            above_precursor: boolean;
+            /**
+             * Replace
+             * @default false
+             */
+            replace: boolean;
+        };
+        /** FragmentsIn */
+        LCTIMSpy__server__schemas__FragmentsIn: {
+            /** Peptide */
+            peptide: string;
+            /**
+             * Charges
+             * @default [
+             *       1,
+             *       2
+             *     ]
+             */
+            charges: number[];
+            /** Ions */
+            ions?: string[] | null;
+        };
         /** MobilityDiffIn */
         MobilityDiffIn: {
             /** Dataset Ids */
@@ -740,6 +1631,11 @@ export interface components {
             rt_offsets?: {
                 [key: string]: number;
             };
+            /**
+             * Exclude
+             * @description (sample, target) measurements left out by hand; reported as excluded
+             */
+            exclude?: components["schemas"]["ExcludeKey"][];
         };
         /** MobilityDiffOut */
         MobilityDiffOut: {
@@ -795,11 +1691,96 @@ export interface components {
              *       "threshold_on": "corrected"
              *     } */
             query: components["schemas"]["Query"];
+            /**
+             * Rt Offsets
+             * @description dataset_id -> RT shift in minutes
+             */
+            rt_offsets?: {
+                [key: string]: number;
+            };
         };
         /** MobilogramsOut */
         MobilogramsOut: {
             /** Series */
             series: components["schemas"]["MobilogramOut"][];
+        };
+        /** MobilogramsQIn */
+        MobilogramsQIn: {
+            /** Replicate Ids */
+            replicate_ids?: string[] | null;
+            /** Peak Id */
+            peak_id?: string | null;
+        };
+        /** MzMobilityMapIn */
+        MzMobilityMapIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Rt Ranges
+             * @description one map per RT window
+             */
+            rt_ranges: components["schemas"]["Window"][];
+            /** Mz Range */
+            mz_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Mz Bins
+             * @default 400
+             */
+            mz_bins: number;
+            /**
+             * Mobility Bins
+             * @default 150
+             */
+            mobility_bins: number;
+        };
+        /** MzMobilityMapOut */
+        MzMobilityMapOut: {
+            /** Rt Start */
+            rt_start: number;
+            /** Rt End */
+            rt_end: number;
+            /** Mz */
+            mz: number[];
+            /** Mobility */
+            mobility: number[];
+            /** Z */
+            z: number[][];
+        };
+        /** MzMobilityMapsOut */
+        MzMobilityMapsOut: {
+            /** Maps */
+            maps: components["schemas"]["MzMobilityMapOut"][];
+        };
+        /** NewProjectIn */
+        NewProjectIn: {
+            /**
+             * Name
+             * @default Untitled
+             */
+            name: string;
+        };
+        /** OpenProjectIn */
+        OpenProjectIn: {
+            /** Path */
+            path: string;
+            /**
+             * Recover
+             * @default false
+             */
+            recover: boolean;
+        };
+        /** OpsIn */
+        OpsIn: {
+            /** Base Rev */
+            base_rev: number;
+            /** Ops */
+            ops: {
+                [key: string]: unknown;
+            }[];
+            /** Label */
+            label?: string | null;
         };
         /** PeakOut */
         PeakOut: {
@@ -843,6 +1824,16 @@ export interface components {
             /** Engine */
             engine?: ("peaks" | "msfragger" | "maxquant" | "mzidentml" | "mztab") | null;
         };
+        /** QuantRunIn */
+        QuantRunIn: {
+            /** @default {} */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Stale Only
+             * @default false
+             */
+            stale_only: boolean;
+        };
         /** Query */
         Query: {
             /** @default {
@@ -868,6 +1859,101 @@ export interface components {
              * @enum {string}
              */
             threshold_on: "corrected" | "raw";
+            /**
+             * Mobility Range
+             * @description [low, high] 1/K0: only these mobility bins enter mobilograms and statistics
+             */
+            mobility_range?: number[] | null;
+        };
+        /** ReplicatesIn */
+        ReplicatesIn: {
+            /** Base Rev */
+            base_rev: number;
+            /** Dataset Ids */
+            dataset_ids: string[];
+        };
+        /** RtImMapQIn */
+        RtImMapQIn: {
+            /** Replicate Id */
+            replicate_id: string;
+            /** Rt Range */
+            rt_range?: [
+                number,
+                number
+            ] | null;
+            /** Im Range */
+            im_range?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Rt Bins
+             * @default 150
+             */
+            rt_bins: number;
+            /**
+             * Im Bins
+             * @default 120
+             */
+            im_bins: number;
+        };
+        /** RtMobilityMapIn */
+        RtMobilityMapIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Targets
+             * @description intensity of all targets is summed
+             */
+            targets: components["schemas"]["Target"][];
+            /** @default {
+             *       "value": 0.02,
+             *       "unit": "Da"
+             *     } */
+            tolerance: components["schemas"]["Tolerance"];
+            /** Rt Range */
+            rt_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Rt Bins
+             * @default 200
+             */
+            rt_bins: number;
+            /**
+             * Mobility Bins
+             * @default 120
+             */
+            mobility_bins: number;
+        };
+        /** RtMobilityMapOut */
+        RtMobilityMapOut: {
+            /** Rt */
+            rt: number[];
+            /** Mobility */
+            mobility: number[];
+            /** Z */
+            z: number[][];
+        };
+        /** SaveProjectIn */
+        SaveProjectIn: {
+            /** Path */
+            path?: string | null;
+        };
+        /**
+         * Scope
+         * @description Which peak sets: all of the project's unless narrowed (ids of groups,
+         *     molecules or precursors, and of replicates).
+         */
+        Scope: {
+            /** Group Ids */
+            group_ids?: string[] | null;
+            /** Precursor Ids */
+            precursor_ids?: string[] | null;
+            /** Replicate Ids */
+            replicate_ids?: string[] | null;
+            /** Keys */
+            keys?: string[] | null;
         };
         /** SdkStatusOut */
         SdkStatusOut: {
@@ -894,6 +1980,69 @@ export interface components {
             x: number[];
             /** Y */
             y: number[];
+        };
+        /** Smoothing */
+        Smoothing: {
+            /**
+             * Method
+             * @default none
+             * @enum {string}
+             */
+            method: "none" | "savgol" | "gaussian";
+            /**
+             * Points
+             * @description Savitzky-Golay window (points)
+             * @default 5
+             */
+            points: number;
+            /**
+             * Sigma
+             * @description Gaussian sigma (points)
+             * @default 1
+             */
+            sigma: number;
+        };
+        /** SpectraOut */
+        SpectraOut: {
+            /** Spectra */
+            spectra: components["schemas"]["SpectrumOut"][];
+        };
+        /** SpectrumIn */
+        SpectrumIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Rt Ranges
+             * @description one spectrum per RT window
+             */
+            rt_ranges: components["schemas"]["Window"][];
+            /** Mz Range */
+            mz_range?: number[] | null;
+            /** Mobility Range */
+            mobility_range?: number[] | null;
+            /**
+             * Bin Width
+             * @default 0.01
+             */
+            bin_width: number;
+            /**
+             * Max Points
+             * @default 4000
+             */
+            max_points: number;
+        };
+        /** SpectrumOut */
+        SpectrumOut: {
+            /** Rt Start */
+            rt_start: number;
+            /** Rt End */
+            rt_end: number;
+            /** N Frames */
+            n_frames: number;
+            /** Mz */
+            mz: number[];
+            /** Intensity */
+            intensity: number[];
         };
         /** Stats */
         Stats: {
@@ -925,12 +2074,123 @@ export interface components {
              */
             equal_var: boolean;
         };
+        /** StatsGroupsIn */
+        StatsGroupsIn: {
+            /**
+             * Metric
+             * @default normalized_area
+             * @enum {string}
+             */
+            metric: "normalized_area" | "total_area" | "apex_rt" | "mean_im" | "ccs";
+            /** Control Id */
+            control_id?: string | null;
+        };
+        /** StatsReplicatesIn */
+        StatsReplicatesIn: {
+            /**
+             * Metrics
+             * @default [
+             *       "total_area",
+             *       "apex_rt",
+             *       "mean_im",
+             *       "ccs"
+             *     ]
+             */
+            metrics: string[];
+            /**
+             * By Condition
+             * @default true
+             */
+            by_condition: boolean;
+        };
         /** Target */
         Target: {
             /** Mz */
             mz: number;
             /** Label */
             label?: string | null;
+        };
+        /** TargetsAddIn */
+        TargetsAddIn: {
+            /** Text */
+            text: string;
+            /**
+             * Format
+             * @default lines
+             * @enum {string}
+             */
+            format: "lines" | "csv";
+            /**
+             * Charges
+             * @default [
+             *       2
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Formula Charges
+             * @default [
+             *       1
+             *     ]
+             */
+            formula_charges: number[];
+            /**
+             * Adduct
+             * @default [M+H]
+             */
+            adduct: string;
+            /**
+             * N Isotopes
+             * @default 3
+             */
+            n_isotopes: number;
+            /**
+             * Group Isomers
+             * @default true
+             */
+            group_isomers: boolean;
+            /** Base Rev */
+            base_rev: number;
+        };
+        /** TargetsParseIn */
+        TargetsParseIn: {
+            /** Text */
+            text: string;
+            /**
+             * Format
+             * @default lines
+             * @enum {string}
+             */
+            format: "lines" | "csv";
+            /**
+             * Charges
+             * @default [
+             *       2
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Formula Charges
+             * @default [
+             *       1
+             *     ]
+             */
+            formula_charges: number[];
+            /**
+             * Adduct
+             * @default [M+H]
+             */
+            adduct: string;
+            /**
+             * N Isotopes
+             * @default 3
+             */
+            n_isotopes: number;
+            /**
+             * Group Isomers
+             * @default true
+             */
+            group_isomers: boolean;
         };
         /** Tolerance */
         Tolerance: {
@@ -945,6 +2205,32 @@ export interface components {
              * @enum {string}
              */
             unit: "Da" | "ppm";
+        };
+        /** TracesIn */
+        TracesIn: {
+            /** Replicate Ids */
+            replicate_ids?: string[] | null;
+            /** Rt Range */
+            rt_range?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Max Points
+             * @default 800
+             */
+            max_points: number;
+            /**
+             * Im Box
+             * @default false
+             */
+            im_box: boolean;
+            /**
+             * Level
+             * @default ms1
+             * @enum {string}
+             */
+            level: "ms1" | "ms2";
         };
         /** ValidationError */
         ValidationError: {
@@ -1405,7 +2691,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FragmentsIn"];
+                "application/json": components["schemas"]["LCTIMSpy__server__schemas__FragmentsIn"];
             };
         };
         responses: {
@@ -1482,6 +2768,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PeaksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_rt_mobility_map_api_signals_rt_mobility_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RtMobilityMapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RtMobilityMapOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_spectrum_api_signals_spectrum_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpectrumIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpectraOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_mz_mobility_map_api_signals_mz_mobility_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MzMobilityMapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MzMobilityMapsOut"];
                 };
             };
             /** @description Validation Error */
@@ -1817,6 +3202,976 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_api_project_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    project_status_api_project_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    new_project_api_project_new_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProjectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_project_api_project_open_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenProjectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_project_api_project_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveProjectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_project_api_project_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseProjectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recent_projects_api_project_recent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    apply_ops_api_project_ops_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_api_project_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    redo_api_project_redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    import_session_api_project_import_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportSessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_replicates_api_project_replicates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplicatesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    parse_targets_api_targets_parse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetsParseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_targets_api_targets_add_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetsAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_fragments_api_project_fragments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LCTIMSpy__server__routers__project__FragmentsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chem_precursor_api_chem_precursor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChemPrecursorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chem_ccs_api_chem_ccs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChemCcsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_chromatograms_api_quant__precursor_id__chromatograms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TracesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_mobilograms_api_quant__precursor_id__mobilograms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MobilogramsQIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_rt_im_map_api_quant__precursor_id__rt_im_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RtImMapQIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_isotopes_api_quant__precursor_id__isotopes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MobilogramsQIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_autopick_api_quant_autopick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuantRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_integrate_api_quant_integrate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuantRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_integrate_api_jobs_integrate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrateJobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    results_precursors_api_results_precursors_get: {
+        parameters: {
+            query?: {
+                pivot?: boolean;
+                metric?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    results_transitions_api_results_transitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    stats_replicates_api_stats_replicates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatsReplicatesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stats_groups_api_stats_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatsGroupsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stats_isomers_api_stats_isomers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    results_export_api_results_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportResultsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    msms_spectra_api_msms__precursor_id__spectra_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    msms_annotate_api_msms_annotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotateIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

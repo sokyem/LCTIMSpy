@@ -14,6 +14,9 @@ export type Stats = S["Stats"];
 export type Series = S["SeriesOut"];
 export type MobilogramSeries = S["MobilogramOut"];
 export type Peak = S["PeakOut"];
+export type RtMobilityMap = S["RtMobilityMapOut"];
+export type Spectra = S["SpectraOut"];
+export type MzMobilityMaps = S["MzMobilityMapsOut"];
 
 // Row shapes of the analysis tables (the server types these as free-form dicts).
 export interface DiffRow {
@@ -47,8 +50,24 @@ export interface PairRow {
   adjusted_p_value: number | null;
   reject: boolean;
 }
+export interface PerWindowRow {
+  sample_id: string;
+  sample_name: string;
+  target_mz: number;
+  label: string | null;
+  window: number;
+  rt_start: number;
+  rt_end: number;
+  avg_mobility: number | null;
+  peak_mobility: number;
+  max_intensity: number;
+  max_intensity_raw: number;
+  total_intensity: number;
+  n_bins: number;
+  included: boolean;
+}
 export interface MobilityDiff {
-  per_window: Record<string, unknown>[];
+  per_window: PerWindowRow[];
   differences: DiffRow[];
   excluded: ExcludedRow[];
 }
@@ -292,6 +311,22 @@ export interface CandidateDetail {
     labels: { measured: string[]; calculated: string[] };
   } | null;
   note: string | null;
+}
+
+/** POST to an endpoint that answers with a file, and save it. */
+export async function downloadPost(path: string, body: unknown, fallbackName = "download"): Promise<void> {
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    const { message, remediation } = describe(safeJson(await res.text()), res.statusText);
+    throw new ApiError(res.status, message, remediation);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  saveBlob(await res.blob(), name);
 }
 
 /** GET a file the server offers as a download and save it. */
