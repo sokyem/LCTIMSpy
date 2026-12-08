@@ -13,6 +13,10 @@ isomer pairs (``PASEF_isomers.d``) and a PEAKS export of its PSMs
 Demo study v2 (the project document): six DDA-PASEF runs, 3 "Control" and 3
 "Stressed" (``study/Cont_1.d`` ...), of two isoAsp/Asp pairs at 2+ and 3+, and
 the project ``study/demo_study.lctims`` over them, which is opened at start-up.
+
+The same study acquired with diaPASEF (``dia/DIA_Cont_1.d`` ...: four runs, MS2
+windows extracted) and its project ``dia/demo_dia.lctims``, whose precursors carry
+y ions as MS2 transitions -- File > Open it to try MS2 fragment chromatograms.
 """
 
 import argparse
@@ -20,6 +24,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from LCTIMSpy.core.config import ExtractionConfig
 from LCTIMSpy.core.io.cache import Cache
 from LCTIMSpy.core.io.extract import extract_to_cache
 from LCTIMSpy.core.project import save_project
@@ -27,7 +32,9 @@ from LCTIMSpy.discovery.synthetic import (
     Scenario,
     SyntheticFrameSource,
     demo_project,
+    dia_demo_project,
     write_demo_study,
+    write_dia_study,
     write_synthetic_d,
 )
 from LCTIMSpy.server.app import create_app
@@ -39,6 +46,7 @@ from tests.conftest import FakeFrameSource, make_fake_d
 
 DISCOVERY_RUN = "PASEF_isomers.d"
 STUDY_PROJECT = "demo_study.lctims"
+DIA_PROJECT = "demo_dia.lctims"
 
 
 def build(root: Path) -> ServerSettings:
@@ -59,6 +67,7 @@ def build(root: Path) -> ServerSettings:
     # One more, deliberately not extracted, to show the "Extract" state.
     registry.add(str(make_fake_d(root / "data", "RH5961.d")))
     build_study(root, cache, registry)
+    build_dia_study(root, cache, registry)
     return settings
 
 
@@ -70,6 +79,17 @@ def build_study(root: Path, cache: Cache, registry: DatasetRegistry) -> Path:
         extract_to_cache(run.d_path, cache=cache, frame_source=SyntheticFrameSource(run.scenario))
         ids[run.name] = registry.add(str(run.d_path), group=run.condition).id
     return save_project(demo_project(study, ids), root / "data" / "study" / STUDY_PROJECT)
+
+
+def build_dia_study(root: Path, cache: Cache, registry: DatasetRegistry) -> Path:
+    """The diaPASEF demo: runs extracted with their MS2 windows, and its project."""
+    study = write_dia_study(root / "data" / "dia")
+    ids = {}
+    for run in study.runs:
+        extract_to_cache(run.d_path, ExtractionConfig(ms2=True), cache=cache,
+                         frame_source=SyntheticFrameSource(run.scenario))
+        ids[run.name] = registry.add(str(run.d_path), group=f"DIA {run.condition}").id
+    return save_project(dia_demo_project(study, ids), root / "data" / "dia" / DIA_PROJECT)
 
 
 def main() -> None:

@@ -1,14 +1,16 @@
 import type { Annotations, Data, Layout, Shape } from "plotly.js";
-import { Ban, ChevronLeft, ChevronRight, Copy, ImageDown, LineChart, MousePointerSquareDashed, Trash2 } from "lucide-react";
+import { Ban, ChevronLeft, ChevronRight, Copy, ImageDown, LineChart, MousePointerSquareDashed, Split, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { Plot, savePlotImage } from "../components/Plot";
 import { Banner, Empty, Segmented } from "../components/ui";
 import { useDoc } from "../doc/docStore";
+import { levelTransitions, type Ms2Window, windowLabel } from "../doc/fragments";
 import { applyToAllOps, findPeak, keysAcross, setBoundsOps, setOps } from "../doc/peaks";
 import { displayPrecursor, precursorLabel } from "../doc/tree";
 import type { IsomerGroup, Peak, PrecursorRow, Project } from "../doc/types";
+import { useDocUi } from "../doc/ui";
 import { seriesColor, WINDOW_DASH } from "../lib/palette";
 import { cssVar, useDarkMode } from "../lib/theme";
 import { axisSuffix, fmtSI, tileColumns, tileGrid } from "../lib/tiles";
@@ -36,6 +38,9 @@ interface ReplicateTraces {
   key: string;
   peaks: Peak[];
   traces: TraceOut[];
+  /** MS2 level: the isolation window the traces were read in, or why there is none. */
+  window?: Ms2Window;
+  note?: string;
 }
 interface QuantTraces {
   precursor_id: string;
@@ -72,6 +77,8 @@ export function ChromatogramTilesPane() {
   const dark = useDarkMode();
 
   const [imBox, setImBox] = useState(false);
+  const [levelPick, setLevelPick] = useState<"ms1" | "ms2">("ms1");
+  const setDialog = useDocUi((s) => s.setDialog);
   const [tool, setTool] = useState<"zoom" | "peak">("zoom");
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>("12");
   const [page, setPage] = useState(0);
@@ -83,12 +90,16 @@ export function ChromatogramTilesPane() {
 
   const shown = useMemo(() => (project ? displayPrecursor(project, selection.nodeId) : null), [project, selection.nodeId]);
   const pid = shown?.precursor.id ?? null;
-  const { data, error, loading } = useFetch<QuantTraces>(
-    pid ? `${pid}|${rev}|${resultsVersion}|${imBox}` : null,
-    (signal) => api.post<QuantTraces>(`/quant/${pid}/chromatograms`, { max_points: 400, im_box: imBox }, signal),
+  // MS2 fragments (diaPASEF / prm-PASEF) are drawn apart from MS1: other frames, another scale.
+  const hasMs2 = !!shown && levelTransitions(shown.precursor, "ms2").length > 0;
+  const level = hasMs2 ? levelPick : "ms1";
+  const { data, error, loading } = useFetch<QuantTraces & { level?: string }>(
+    pid ? `${pid}|${rev}|${resultsVersion}|${imBox}|${level}` : null,
+    (signal) => api.post<QuantTraces>(`/quant/${pid}/chromatograms`, { max_points: 400, im_box: imBox, level }, signal),
     60,
   );
-  const current = data && data.precursor_id === pid ? data : null;
+  const current = data && data.precursor_id === pid && (data.level ?? "ms1") === level ? data : null;
+  const peptides = !!shown && shown.group.molecules.some((m) => m.kind === "peptide");
 
   // The isomer a new peak is for: the selected molecule, else the group's first.
   const isomers = shown?.group.molecules ?? [];
@@ -109,8 +120,8 @@ export function ChromatogramTilesPane() {
   const figure = useMemo(() => {
     if (!project || !shown || !reps.length) return null;
     return buildFigure(reps, cols, shown.group, shown.molecule?.id ?? null, selection.replicateId, selection.peakId, results,
-                       shown.precursor.charge, shown.precursor.adduct, project.conditions, dark);
-  }, [project, shown, reps, cols, selection.replicateId, selection.peakId, results, dark]);
+                       shown.precursor.charge, shown.precursor.adduct, project.conditions, dark, level);
+  }, [project, shown, reps, cols, selection.replicateId, selection.peakId, results, dark, level]);
 
   const layout = useMemo(
     () =>
@@ -139,7 +150,7 @@ export function ChromatogramTilesPane() {
       </div>
     );
 
-  const title = `${shown.molecule?.name ?? shown.group.label} · ${precursorLabel(shown.precursor)}`;
+  const title = `${shown.molecule?.name ?? shown.group.label} · ${precursorLabel(shown.precursor)}${level === "ms2" ? " · MS2" : ""}`;
   const exportName = `chromatograms_${(shown.molecule?.name ?? shown.group.label).replace(/[^\w.-]+/g, "_")}_${shown.precursor.charge}`;
   const save = (fmt: "png" | "svg") =>
     savePlotImage(plotRef.current, exportName, fmt).catch((e) => notify("err", `Could not save the image: ${e}`));
@@ -225,6 +236,16 @@ export function ChromatogramTilesPane() {
         <strong className="pane-title" title={title}>{title}</strong>
         {loading && <span className="faint">Loading…</span>}
         <span className="pane-spacer" />
+        {hasMs2 && (
+          <Segmented label="Transitions shown" value={level} onChange={setLevelPick}
+                     options={[{ value: "ms1", label: "MS1" }, { value: "ms2", label: "MS2" }]} />
+        )}
+        {peptides && (
+          <button className="btn btn-ghost btn-sm" onClick={() => setDialog("fragments")}
+                  title="Add fragment-ion transitions (MS2 windows or CID-TIMS) to this target">
+            <Split size={13} aria-hidden /> Fragments…
+          </button>
+        )}
         <Segmented label="Dragging on a tile" value={tool} onChange={setTool}
                    options={[{ value: "zoom", label: "Zoom" }, { value: "peak", label: "Set peak" }]} />
         {tool === "peak" && isomers.length > 1 && !shown.molecule && (
@@ -303,6 +324,7 @@ function buildFigure(
   adduct: string,
   conditions: Project["conditions"],
   dark: boolean,
+  level: "ms1" | "ms2" = "ms1",
 ): { data: Data[]; layout: Partial<Layout>; height: number; refs: ShapeRef[] } {
   const grid = tileGrid(reps.length, cols);
   const band = cssVar("--band");
@@ -381,7 +403,8 @@ function buildFigure(
         line: { color: sel ? primary : edge, width: sel ? 2 : 1, dash: WINDOW_DASH[isomerIndex(k.molecule_id) % WINDOW_DASH.length] },
       });
       refs.push({ peakId: k.id, key: rep.key, x: [k.rt_start, k.rt_end] });
-      const area = areaByPeak[k.id];
+      // The precursor's area is the MS1 one: not shown over its MS2 fragments.
+      const area = level === "ms1" ? areaByPeak[k.id] : undefined;
       const flags = [k.source === "manual" ? "manual" : null, k.excluded ? "excluded" : null].filter(Boolean).join(", ");
       // Isomers' labels on staggered lines, so neighbouring peaks' labels never overlap.
       annotations.push({
@@ -395,13 +418,16 @@ function buildFigure(
     // The selected replicate's title is highlighted (a frame shape would be draggable).
     annotations.push({
       x: tile.x[0], y: tile.titleY, xref: "paper", yref: "paper", xanchor: "left", yanchor: "top", showarrow: false,
-      text: `<b>${rep.name}</b>${cond ? ` · ${cond}` : ""}${rep.excluded ? " · excluded" : ""}`,
+      text: `<b>${rep.name}</b>${cond ? ` · ${cond}` : ""}${rep.excluded ? " · excluded" : ""}${rep.window ? ` · ${windowLabel(rep.window)}` : ""}`,
       font: { size: 11, color: text },
       ...(isSel ? { bgcolor: primarySoft, bordercolor: primary, borderwidth: 1, borderpad: 2 } : {}),
     });
     if (!rep.extracted)
       annotations.push({ x: 0.5, y: 0.5, xref: `${xa} domain` as never, yref: `${ya} domain` as never, showarrow: false,
                          text: "not extracted", font: { size: 11, color: muted } });
+    else if (rep.note)
+      annotations.push({ x: 0.5, y: 0.5, xref: `${xa} domain` as never, yref: `${ya} domain` as never, showarrow: false,
+                         text: rep.note, font: { size: 11, color: muted } });
   });
 
   const height = grid.height + MARGIN.t + MARGIN.b;

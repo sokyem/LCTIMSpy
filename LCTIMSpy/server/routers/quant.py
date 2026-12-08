@@ -24,7 +24,12 @@ from pydantic import BaseModel, Field
 
 from ...core.project.model import ProjectError, peakset_key
 from ...core.quant import keys_for, load_peakset, precursor_table
-from ...core.quant.integrate import ms1_transitions, quant_transitions
+from ...core.quant.integrate import (
+    ms1_transitions,
+    ms2_transitions,
+    ms2_window_for,
+    quant_transitions,
+)
 from ...core.transforms import lttb_downsample
 from ..app import AppState, get_state, not_found
 from ..schemas import JobOut, json_safe, records
@@ -57,6 +62,9 @@ class TracesIn(BaseModel):
     rt_range: tuple[float, float] | None = None
     max_points: int = Field(800, ge=50, le=20000)
     im_box: bool = False          # restrict each trace to its isomer's 1/K0 box
+    # ms1: isotopes and CID-TIMS fragments; ms2: diaPASEF / prm-PASEF fragments, each
+    # replicate's in the isolation window its peak is integrated in.
+    level: Literal["ms1", "ms2"] = "ms1"
 
 
 class MobilogramsQIn(BaseModel):
@@ -146,10 +154,15 @@ def _table(state: AppState):
 
 @router.post("/quant/{precursor_id}/chromatograms")
 def quant_chromatograms(precursor_id: str, body: TracesIn, state: AppState = Depends(get_state)):
-    """Each transition's XIC in every replicate, with the peak set's peaks and results."""
+    """Each transition's XIC in every replicate, with the peak set's peaks and results.
+
+    At ``level`` ms2 each replicate's traces come from one isolation window (``window``;
+    None with a ``note`` when there is none), on that window's own RT axis.
+    """
     project = state.projects.require()
     g, m, p = _find_precursor(project, precursor_id)
     fresh = state.projects.fresh_results()
+    transitions = ms2_transitions(p) if body.level == "ms2" else ms1_transitions(p)
     out = []
     for r, entry in _replicates(state, project, body.replicate_ids):
         key = peakset_key(g.id, p.adduct_key, r.id)
@@ -158,24 +171,39 @@ def quant_chromatograms(precursor_id: str, body: TracesIn, state: AppState = Dep
                "excluded": r.excluded, "extracted": entry is not None, "key": key,
                "peaks": [asdict(k) for k in peaks], "traces": [], "results": []}
         res = fresh.get(key)
-        if res:
-            rep["results"] = json_safe([x for x in res["precursors"] if x["precursor_id"] == p.id])
+        mine = [x for x in res["precursors"] if x["precursor_id"] == p.id] if res else []
+        rep["results"] = json_safe(mine)
         if entry is not None:
             data = load_peakset(state.cache, entry, project, key)
-            box = next(((k.im_start, k.im_end) for k in peaks
-                        if k.molecule_id == m.id and k.im_start is not None), None) if body.im_box else None
-            rt = data.rt_axis
-            keep = np.ones(len(rt), dtype=bool)
-            if body.rt_range:
-                keep = (rt >= body.rt_range[0]) & (rt <= body.rt_range[1])
-            for t in ms1_transitions(p):
-                x, y = lttb_downsample(rt[keep], data.xic(t.mz, box)[keep], body.max_points)
-                rep["traces"].append({"transition_id": t.id, "label": t.label, "slot": t.slot,
-                                      "kind": t.kind, "mz": t.mz, "quantitative": t.quantitative,
-                                      "rt": x.tolist(), "intensity": y.tolist()})
+            peak = next((k for k in peaks if k.molecule_id == m.id), None)
+            box = (peak.im_start, peak.im_end) if body.im_box and peak and peak.im_start is not None else None
+            pts = data
+            if body.level == "ms2":
+                pts = None
+                if data.ms2 is None:
+                    rep["note"] = "no diaPASEF / prm-PASEF extraction" if transitions else "no MS2 transitions"
+                else:
+                    measured = next((x["mean_im"] for x in mine if peak and x["peak_id"] == peak.id), None)
+                    w = ms2_window_for(data, p, peak, measured)
+                    if w is None:
+                        rep["note"] = "no isolation window covers this precursor"
+                    else:
+                        pts = data.ms2.window(w)
+                        rep["window"] = data.ms2.info(w)
+            if pts is not None:
+                rt = pts.rt_axis
+                keep = np.ones(len(rt), dtype=bool)
+                if body.rt_range:
+                    keep = (rt >= body.rt_range[0]) & (rt <= body.rt_range[1])
+                for t in transitions:
+                    x, y = lttb_downsample(rt[keep], pts.xic(t.mz, box)[keep], body.max_points)
+                    rep["traces"].append({"transition_id": t.id, "label": t.label, "slot": t.slot,
+                                          "kind": t.kind, "level": t.level, "mz": t.mz,
+                                          "quantitative": t.quantitative,
+                                          "rt": x.tolist(), "intensity": y.tolist()})
         out.append(rep)
     return {"precursor_id": p.id, "molecule_id": m.id, "group_id": g.id, "mz": p.mz,
-            "charge": p.charge, "replicates": out}
+            "charge": p.charge, "level": body.level, "replicates": out}
 
 
 @router.post("/quant/{precursor_id}/mobilograms")

@@ -11,6 +11,7 @@ import type { EditResponse, IsomerGroup } from "../../doc/types";
 import { useDocUi } from "../../doc/ui";
 import { useFetch } from "../../lib/useFetch";
 import { useStore } from "../../store";
+import { FragmentsDialog } from "./FragmentsDialog";
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
@@ -36,6 +37,7 @@ export function DocDialogs() {
   if (dialog === "targets") return <AddTargetsDialog onClose={close} />;
   if (dialog === "replicates") return <AddReplicatesDialog onClose={close} />;
   if (dialog === "close") return <CloseProjectDialog onClose={close} />;
+  if (dialog === "fragments") return <FragmentsDialog onClose={close} />;
   return null;
 }
 

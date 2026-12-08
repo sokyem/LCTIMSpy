@@ -13,7 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..app import AppState, get_state
+from ..app import AppState, get_state, not_found
 from .system import _require_browse
 
 router = APIRouter(tags=["project"])
@@ -64,6 +64,23 @@ class TargetsParseIn(BaseModel):
 
 class TargetsAddIn(TargetsParseIn):
     base_rev: int
+
+
+class FragmentsIn(BaseModel):
+    """Fragment-ion transitions to add to peptide precursors."""
+    base_rev: int
+    precursor_ids: list[str] = Field(min_length=1)
+    ion_types: list[Literal["a", "b", "c", "x", "y", "z"]] = ["b", "y"]
+    charges: list[int] = Field([1], min_length=1)
+    losses: list[Literal["H2O", "NH3"]] = []
+    # ms2: read from diaPASEF / prm-PASEF windows; ms1: CID-TIMS (in-source) fragments.
+    level: Literal["ms1", "ms2"] = "ms2"
+    min_ordinal: int = Field(2, ge=1)
+    mz_min: float | None = None
+    mz_max: float | None = None
+    # Above the precursor m/z only (y ions of a 2+ precursor and up): fewer interferences.
+    above_precursor: bool = False
+    replace: bool = False          # remove the precursor's fragments at this level first
 
 
 class ChemPrecursorIn(BaseModel):
@@ -205,6 +222,59 @@ def add_targets(body: TargetsAddIn, state: AppState = Depends(get_state)):
         return {**state.projects.status(), "ops": [], "errors": parsed.errors, "notes": parsed.notes}
     out = state.projects.apply(body.base_rev, ops, f"Add targets ({len(ops)})")
     return {**out, "errors": parsed.errors, "notes": parsed.notes}
+
+
+def _ion_key(ion: dict | None) -> tuple:
+    ion = ion or {}
+    return ion.get("type"), ion.get("ordinal"), ion.get("charge"), ion.get("loss")
+
+
+@router.post("/project/fragments")
+def add_fragments(body: FragmentsIn, state: AppState = Depends(get_state)):
+    """Add b/y (etc.) fragment transitions to peptide precursors (one undo step).
+
+    Ions already present at the same level are skipped; charges above the
+    precursor's are left out. New fragments take the colour slots still free at
+    their level.
+    """
+    from dataclasses import asdict
+
+    from ...core.project.model import MAX_SLOTS, fragment_transitions
+
+    project = state.projects.require()
+    by_id = {p.id: (m, p) for _, m, p in project.precursors()}
+    ops, skipped = [], []
+    for pid in dict.fromkeys(body.precursor_ids):
+        if pid not in by_id:
+            raise not_found("precursor", pid)
+        m, p = by_id[pid]
+        if m.kind != "peptide":
+            skipped.append({"precursor_id": pid, "reason": "not a peptide"})
+            continue
+        dropped = {t.id for t in p.transitions
+                   if body.replace and t.kind == "fragment" and t.level == body.level}
+        ops += [{"op": "remove", "id": tid} for tid in dropped]
+        remaining = [t for t in p.transitions if t.id not in dropped]
+        have = {_ion_key(t.ion) for t in remaining if t.kind == "fragment" and t.level == body.level}
+        charges = tuple(z for z in body.charges if 1 <= z <= max(1, p.charge))
+        lo = max(body.mz_min or 0.0, p.mz if body.above_precursor else 0.0)
+        hi = body.mz_max if body.mz_max is not None else float("inf")
+        new = [t for t in fragment_transitions(m, tuple(body.ion_types), charges, tuple(body.losses),
+                                               level=body.level, min_ordinal=body.min_ordinal)
+               if lo <= t.mz <= hi and _ion_key(t.ion) not in have]
+        # MS1 and MS2 traces are never drawn together, so each level has its own slots.
+        used = {t.slot for t in remaining if t.slot is not None and t.level == body.level}
+        free = [i for i in range(MAX_SLOTS) if i not in used]
+        for t in new:
+            t.slot = free.pop(0) if free else None
+            ops.append({"op": "insert", "kind": "transition", "parent": p.id, "value": asdict(t)})
+        if not new:
+            skipped.append({"precursor_id": pid, "reason": "no new fragment ions in range"})
+    if not ops:
+        return {**state.projects.status(), "ops": [], "added": 0, "skipped": skipped}
+    added = sum(1 for o in ops if o["op"] == "insert")
+    out = state.projects.apply(body.base_rev, ops, f"Add {body.level.upper()} fragments ({added})")
+    return {**out, "added": added, "skipped": skipped}
 
 
 @router.post("/chem/precursor")

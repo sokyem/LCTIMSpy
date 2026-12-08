@@ -156,6 +156,8 @@ class CacheStatus(BaseModel):
     bytes: int | None = None
     created: float | None = None
     frames_failed: int | None = None
+    ms2_windows: int | None = None
+    ms2_kinds: list[str] | None = None
 
 
 class DatasetOut(BaseModel):

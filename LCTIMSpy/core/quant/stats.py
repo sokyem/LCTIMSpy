@@ -32,7 +32,7 @@ PRECURSOR_COLUMNS = [
     "mean_im", "apex_im", "ccs", "rank", "truncated", "normalized_area",
 ]
 TRANSITION_COLUMNS = [
-    "group", "molecule", "precursor_id", "charge", "transition_id", "transition", "kind",
+    "group", "molecule", "precursor_id", "charge", "transition_id", "transition", "kind", "level",
     "transition_mz", "replicate_id", "replicate", "peak_id", "area", "height", "background",
     "apex_rt", "fwhm", "mean_im", "apex_im", "ccs", "ppm_error", "n_points", "truncated",
 ]
@@ -92,7 +92,7 @@ def transition_table(project: Project, results: dict[str, dict]) -> pd.DataFrame
                 continue
             g, m, p, t = trans[r["transition_id"]]
             rows.append({"group": g.label, "molecule": m.name, "precursor_id": p.id,
-                         "charge": p.charge, "transition": t.label, "kind": t.kind,
+                         "charge": p.charge, "transition": t.label, "kind": t.kind, "level": t.level,
                          "transition_mz": t.mz, "replicate": names.get(r["replicate_id"]),
                          **{k: r[k] for k in r if k in TRANSITION_COLUMNS}})
     return pd.DataFrame(rows, columns=TRANSITION_COLUMNS)

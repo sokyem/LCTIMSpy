@@ -140,7 +140,7 @@ function TreeItem({ row, project, top, selected, dark, cover, onSelect, onToggle
     label = t.label || t.kind;
     sub = t.mz.toFixed(4);
     swatch = seriesColor(t.slot, dark) ?? "var(--text-faint)";
-    if (!t.quantitative) badge = "not quant";
+    badge = [t.level === "ms2" ? "MS2" : null, t.quantitative ? null : "not quant"].filter(Boolean).join(" · ") || null;
   }
   const status = cover ? (cover.done === 0 ? "none" : cover.done < cover.total ? "some" : "all") : null;
   return (

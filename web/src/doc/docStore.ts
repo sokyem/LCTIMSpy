@@ -154,16 +154,22 @@ export const useDoc = create<DocState>()((set, get) => ({
   },
 
   edit: (ops, label) => queued(async () => {
-    try {
-      const r = await api.post<EditResponse>("/project/ops", { base_rev: get().status.rev, ops, label });
-      get().applyResponse(r);
-      return true;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        useStore.getState().notify("err", "The project changed meanwhile; reloaded it. Try the edit again.");
-        await get().load();
-      } else notifyErr(e);
-      return false;
+    // A 409 means the document moved on meanwhile (a background pick merging, another
+    // window): reload and send the edit again once. Ops name items by id, so they still
+    // apply to the newer document; the server rejects any that no longer make sense.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await api.post<EditResponse>("/project/ops", { base_rev: get().status.rev, ops, label });
+        get().applyResponse(r);
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          await get().load();
+          if (attempt === 0) continue;
+          useStore.getState().notify("err", "The project changed meanwhile; reloaded it. Try the edit again.");
+        } else notifyErr(e);
+        return false;
+      }
     }
   }),
 

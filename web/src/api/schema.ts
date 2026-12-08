@@ -726,6 +726,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project/fragments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Fragments
+         * @description Add b/y (etc.) fragment transitions to peptide precursors (one undo step).
+         *
+         *     Ions already present at the same level are skipped; charges above the
+         *     precursor's are left out. New fragments take the colour slots still free at
+         *     their level.
+         */
+        post: operations["add_fragments_api_project_fragments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/precursor": {
         parameters: {
             query?: never;
@@ -778,6 +802,9 @@ export interface paths {
         /**
          * Quant Chromatograms
          * @description Each transition's XIC in every replicate, with the peak set's peaks and results.
+         *
+         *     At ``level`` ms2 each replicate's traces come from one isolation window (``window``;
+         *     None with a ``note`` when there is none), on that window's own RT axis.
          */
         post: operations["quant_chromatograms_api_quant__precursor_id__chromatograms_post"];
         delete?: never;
@@ -876,7 +903,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Quant Integrate */
+        /**
+         * Quant Integrate
+         * @description Integrate the current peaks of a few peak sets in this process.
+         *
+         *     With ``stale_only`` only those whose results are missing or out of date
+         *     (the client sends the peak sets an edit, undo or redo touched).
+         */
         post: operations["quant_integrate_api_quant_integrate_post"];
         delete?: never;
         options?: never;
@@ -1010,10 +1043,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/msms/{precursor_id}/spectra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Msms Spectra
+         * @description Every DDA-PASEF spectrum of the precursor's m/z and charge, per replicate, with
+         *     the isomer whose peak it falls in.
+         */
+        get: operations["msms_spectra_api_msms__precursor_id__spectra_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/msms/annotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Msms Annotate
+         * @description One spectrum with its peaks labelled, the theoretical ions, and a summary.
+         */
+        post: operations["msms_annotate_api_msms_annotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnnotateIn */
+        AnnotateIn: {
+            /** Precursor Id */
+            precursor_id: string;
+            /** Replicate Id */
+            replicate_id: string;
+            /** Spectrum Id */
+            spectrum_id: number;
+            /** Molecule Id */
+            molecule_id?: string | null;
+            /**
+             * Ion Types
+             * @default [
+             *       "b",
+             *       "y"
+             *     ]
+             */
+            ion_types: ("a" | "b" | "c" | "x" | "y" | "z")[];
+            /**
+             * Max Charge
+             * @default 2
+             */
+            max_charge: number;
+            /**
+             * Losses
+             * @default []
+             */
+            losses: ("H2O" | "NH3")[];
+            /**
+             * Tol Ppm
+             * @default 20
+             */
+            tol_ppm: number;
+        };
         /** CacheStatus */
         CacheStatus: {
             /**
@@ -1031,6 +1139,10 @@ export interface components {
             created?: number | null;
             /** Frames Failed */
             frames_failed?: number | null;
+            /** Ms2 Windows */
+            ms2_windows?: number | null;
+            /** Ms2 Kinds */
+            ms2_kinds?: string[] | null;
         };
         /** CapabilitiesOut */
         CapabilitiesOut: {
@@ -1308,8 +1420,11 @@ export interface components {
             /**
              * Metric
              * @default total_area
+             * @enum {string}
              */
-            metric: string;
+            metric: "total_area" | "normalized_area" | "height" | "apex_rt" | "fwhm" | "mean_im" | "apex_im" | "ccs" | "idotp" | "ppm_error";
+            /** Control Id */
+            control_id?: string | null;
         };
         /** ExtractJobIn */
         ExtractJobIn: {
@@ -1325,21 +1440,6 @@ export interface components {
              * @default 0.0005
              */
             mobility_bin_width: number;
-        };
-        /** FragmentsIn */
-        FragmentsIn: {
-            /** Peptide */
-            peptide: string;
-            /**
-             * Charges
-             * @default [
-             *       1,
-             *       2
-             *     ]
-             */
-            charges: number[];
-            /** Ions */
-            ions?: string[] | null;
         };
         /** FragmentsOut */
         FragmentsOut: {
@@ -1435,6 +1535,76 @@ export interface components {
             } | null;
             /** Log Tail */
             log_tail?: string[] | null;
+        };
+        /**
+         * FragmentsIn
+         * @description Fragment-ion transitions to add to peptide precursors.
+         */
+        LCTIMSpy__server__routers__project__FragmentsIn: {
+            /** Base Rev */
+            base_rev: number;
+            /** Precursor Ids */
+            precursor_ids: string[];
+            /**
+             * Ion Types
+             * @default [
+             *       "b",
+             *       "y"
+             *     ]
+             */
+            ion_types: ("a" | "b" | "c" | "x" | "y" | "z")[];
+            /**
+             * Charges
+             * @default [
+             *       1
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Losses
+             * @default []
+             */
+            losses: ("H2O" | "NH3")[];
+            /**
+             * Level
+             * @default ms2
+             * @enum {string}
+             */
+            level: "ms1" | "ms2";
+            /**
+             * Min Ordinal
+             * @default 2
+             */
+            min_ordinal: number;
+            /** Mz Min */
+            mz_min?: number | null;
+            /** Mz Max */
+            mz_max?: number | null;
+            /**
+             * Above Precursor
+             * @default false
+             */
+            above_precursor: boolean;
+            /**
+             * Replace
+             * @default false
+             */
+            replace: boolean;
+        };
+        /** FragmentsIn */
+        LCTIMSpy__server__schemas__FragmentsIn: {
+            /** Peptide */
+            peptide: string;
+            /**
+             * Charges
+             * @default [
+             *       1,
+             *       2
+             *     ]
+             */
+            charges: number[];
+            /** Ions */
+            ions?: string[] | null;
         };
         /** MobilityDiffIn */
         MobilityDiffIn: {
@@ -1658,6 +1828,11 @@ export interface components {
         QuantRunIn: {
             /** @default {} */
             scope: components["schemas"]["Scope"];
+            /**
+             * Stale Only
+             * @default false
+             */
+            stale_only: boolean;
         };
         /** Query */
         Query: {
@@ -1777,6 +1952,8 @@ export interface components {
             precursor_ids?: string[] | null;
             /** Replicate Ids */
             replicate_ids?: string[] | null;
+            /** Keys */
+            keys?: string[] | null;
         };
         /** SdkStatusOut */
         SdkStatusOut: {
@@ -2048,6 +2225,12 @@ export interface components {
              * @default false
              */
             im_box: boolean;
+            /**
+             * Level
+             * @default ms1
+             * @enum {string}
+             */
+            level: "ms1" | "ms2";
         };
         /** ValidationError */
         ValidationError: {
@@ -2508,7 +2691,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FragmentsIn"];
+                "application/json": components["schemas"]["LCTIMSpy__server__schemas__FragmentsIn"];
             };
         };
         responses: {
@@ -3437,6 +3620,39 @@ export interface operations {
             };
         };
     };
+    add_fragments_api_project_fragments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LCTIMSpy__server__routers__project__FragmentsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     chem_precursor_api_chem_precursor_post: {
         parameters: {
             query?: never;
@@ -3890,6 +4106,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ExportResultsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    msms_spectra_api_msms__precursor_id__spectra_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precursor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    msms_annotate_api_msms_annotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotateIn"];
             };
         };
         responses: {

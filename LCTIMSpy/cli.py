@@ -123,11 +123,9 @@ def cmd_extract(args) -> int:
     from .core.errors import CancelledError, LCTIMSError
     from .core.io.cache import Cache
     from .core.io.extract import extract_to_cache
+    from .core.io.ms2 import has_ms2_frames
     from .core.io.paths import is_network_path
 
-    config = ExtractionConfig(
-        mobility_bin_width=args.mobility_bin_width, ms1_only=not args.include_msms
-    )
     cache = Cache(args.cache_dir)
     failures = 0
     for path in args.paths:
@@ -135,6 +133,11 @@ def cmd_extract(args) -> int:
             print(f"warning: {path} is on a network drive; extraction will be slower.",
                   file=sys.stderr)
         reporter = BarReporter(Path(path).name)
+        # diaPASEF / prm-PASEF windows are extracted when the run has them.
+        config = ExtractionConfig(
+            mobility_bin_width=args.mobility_bin_width, ms1_only=not args.include_msms,
+            ms2=not args.no_ms2 and has_ms2_frames(path),
+        )
         try:
             entry = extract_to_cache(path, config, cache=cache, force=args.force,
                                      reporter=reporter)
@@ -157,6 +160,12 @@ def cmd_extract(args) -> int:
         if stats.get("frames_failed"):
             print(f"  warning: {stats['frames_failed']} frames failed; first error: "
                   f"{stats['first_error']}", file=sys.stderr)
+        ms2 = stats.get("ms2") or {}
+        if ms2.get("windows"):
+            print(f"  MS2 ({', '.join(ms2.get('kinds', []))}): {ms2['windows']} windows, "
+                  f"{ms2.get('rows', 0):,} points")
+        for note in ms2.get("notes", []):
+            print(f"  note: {note}", file=sys.stderr)
     return 1 if failures else 0
 
 
@@ -394,8 +403,8 @@ def _registry_datasets() -> list[dict]:
 
 def cmd_quantify(args) -> int:
     """Auto-pick (optional) and integrate a project from the cache; write the results."""
-    from .core.config import ExtractionConfig
     from .core.io.cache import Cache
+    from .core.io.extract import find_entry
     from .core.io.paths import validate_source
     from .core.project import ProjectError, load_project, save_project
     from .core.quant import keys_for, precursor_table, transition_table
@@ -418,7 +427,7 @@ def cmd_quantify(args) -> int:
             return None
         src = d.get("local_path") if d.get("local_path") and Path(d["local_path"]).exists() else d.get("path")
         try:
-            return cache.lookup(validate_source(src), ExtractionConfig())
+            return find_entry(cache, validate_source(src))
         except Exception:  # noqa: BLE001 - missing or moved data: reported as skipped
             return None
 
@@ -488,6 +497,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mobility-bin-width", type=float, default=0.0005)
     p.add_argument("--include-msms", action="store_true",
                    help="also extract MS/MS frames (default: MS1 only)")
+    p.add_argument("--no-ms2", action="store_true",
+                   help="skip the diaPASEF / prm-PASEF windows (extracted by default when present)")
     p.add_argument("--force", action="store_true", help="re-extract even if cached")
     p.set_defaults(func=cmd_extract)
 

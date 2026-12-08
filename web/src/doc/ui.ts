@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type DocDialog = "new" | "open" | "saveAs" | "targets" | "replicates" | "close" | null;
+export type DocDialog = "new" | "open" | "saveAs" | "targets" | "replicates" | "close" | "fragments" | null;
 
 interface DocUi {
   dialog: DocDialog;

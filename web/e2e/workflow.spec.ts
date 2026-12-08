@@ -47,7 +47,7 @@ test("isomer workflow in a project", async ({ page }) => {
   // ---- datasets: three extracted replicates become the project's runs
   await page.getByRole("button", { name: /^Datasets/ }).click();
   await expect(page.getByRole("heading", { name: "Datasets" })).toBeVisible();
-  await expect(page.getByText("Extracted", { exact: true })).toHaveCount(10); // 3 replicates + PASEF discovery run + 6 study runs
+  await expect(page.getByText("Extracted", { exact: true })).toHaveCount(14); // 3 replicates + PASEF discovery run + 6 study runs + 4 diaPASEF runs
   await expect(page.getByText("Not extracted")).toHaveCount(1);
   for (const name of ["RH5956", "RH5957", "RH5958"]) await page.getByLabel(`Analyse ${name}`).check();
   await expect(page.getByText("3 selected · 3 ready to analyse")).toBeVisible();

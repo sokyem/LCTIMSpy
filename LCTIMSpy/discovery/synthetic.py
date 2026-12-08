@@ -76,6 +76,15 @@ class Scenario:
     msms_min_intensity: float = 2000.0
     isolation_width: float = 2.0    # m/z
     isolation_scans: int = 15       # half-width of the TIMS scan range (scans)
+    # What the MS/MS frames are: "dda" (DDA-PASEF, above), "dia" (diaPASEF) or
+    # "prm" (prm-PASEF). dia and prm acquire ``ms2_windows`` -- (isolation m/z,
+    # isolation width, 1/K0 low, 1/K0 high) -- each in its own scan range: dia
+    # frames cycle through window groups of ``dia_group_size`` consecutive
+    # windows; every prm frame acquires every window (one per target).
+    ms2_mode: str = "dda"
+    ms2_windows: tuple[tuple[float, float, float, float], ...] = ()
+    dia_group_size: int = 2
+    fragment_scale: float = 0.2     # fragment intensity per unit of isolated precursor
     notes: list[str] = field(default_factory=list)
 
     def rt_of(self, frame: int) -> float:
@@ -83,6 +92,27 @@ class Scenario:
 
     def is_ms1(self, frame: int) -> bool:
         return not self.msms_every or frame % self.msms_every != 0
+
+    def msms_type(self, frame: int) -> int:
+        """Bruker's MsMsType of the frame: 0 MS1, 8 DDA-PASEF, 9 diaPASEF, 10 prm-PASEF."""
+        return 0 if self.is_ms1(frame) else {"dda": 8, "dia": 9, "prm": 10}[self.ms2_mode]
+
+    def scan_of(self, mobility: float) -> int:
+        return int(round((self.mobility_range[1] - mobility) / self.scan_step))
+
+    def dia_groups(self) -> list[list[int]]:
+        n = max(1, self.dia_group_size)
+        idx = list(range(len(self.ms2_windows)))
+        return [idx[i:i + n] for i in range(0, len(idx), n)]
+
+    def ms2_frame_windows(self, frame: int) -> list[int]:
+        """The ``ms2_windows`` a dia / prm frame acquires (none for MS1 or DDA frames)."""
+        if self.is_ms1(frame) or self.ms2_mode not in ("dia", "prm") or not self.ms2_windows:
+            return []
+        if self.ms2_mode == "prm":
+            return list(range(len(self.ms2_windows)))
+        groups = self.dia_groups()
+        return groups[(frame // self.msms_every - 1) % len(groups)]
 
 
 def _crc(text: str) -> int:
@@ -117,6 +147,12 @@ def _elution(sp: Species, rt: float) -> float:
     return math.exp(-0.5 * ((rt - sp.rt) / sp.rt_sigma) ** 2)
 
 
+def isolated_fraction(sp: Species, isolation_mz: float, width: float) -> float:
+    """Summed relative intensity of the species' isotopes inside an isolation window."""
+    return float(sum(rel for k, rel in enumerate(sp.pattern())
+                     if abs(sp.mono_mz + k * NEUTRON / sp.charge - isolation_mz) <= width / 2))
+
+
 def pasef_plan(s: Scenario):
     """(precursor rows, PASEF rows, contributions) for the scenario's DDA-PASEF frames.
 
@@ -127,7 +163,7 @@ def pasef_plan(s: Scenario):
     lo, hi = s.mobility_range
     precursors, pasef, contributions = [], [], {}
     pid = 0
-    if not s.msms_every:
+    if not s.msms_every or s.ms2_mode != "dda":
         return precursors, pasef, contributions
     for f in range(1, s.n_frames + 1):
         if s.is_ms1(f) or f == 1:
@@ -180,6 +216,8 @@ class SyntheticFrameSource:
         s = self.s
         rng = np.random.default_rng([s.seed, frame_id])
         rt = s.rt_of(frame_id)
+        if s.ms2_frame_windows(frame_id):
+            return self._ms2_frame(frame_id, rng)
         mz_parts, int_parts, mob_parts = [], [], []
         for sp in s.species:
             elution = math.exp(-0.5 * ((rt - sp.rt) / sp.rt_sigma) ** 2)
@@ -204,6 +242,42 @@ class SyntheticFrameSource:
             mz_parts.append(rng.uniform(100, 1700, s.noise_points))
             int_parts.append(np.round(rng.exponential(s.noise_level, s.noise_points)) + 1)
             mob_parts.append(rng.choice(self._grid, s.noise_points))
+        mz = np.concatenate(mz_parts)
+        order = np.argsort(mz)
+        return mz[order], np.concatenate(int_parts)[order], np.concatenate(mob_parts)[order]
+
+    def _ms2_frame(self, frame_id: int, rng):
+        """A dia / prm frame: each species' fragments at its own 1/K0, in every window
+        that isolates (some of) its isotopes, plus background in each window."""
+        s = self.s
+        rt = s.rt_of(frame_id)
+        mz_parts, int_parts, mob_parts = [], [], []
+        for w in s.ms2_frame_windows(frame_id):
+            iso_mz, width, mob_lo, mob_hi = s.ms2_windows[w]
+            grid = self._grid[(self._grid >= mob_lo) & (self._grid <= mob_hi)]
+            for sp in s.species:
+                isolated = isolated_fraction(sp, iso_mz, width)
+                level = sp.abundance * _elution(sp, rt) * isolated * s.fragment_scale
+                if level < s.min_signal * 0.01:
+                    continue
+                drift = np.exp(-0.5 * ((grid - sp.mobility) / sp.mobility_sigma) ** 2)
+                frag_mz, rel = fragment_pattern(sp)
+                inten = level * rel[:, None] * drift[None, :]
+                keep = inten >= s.min_signal
+                if not keep.any():
+                    continue
+                fi, si = np.nonzero(keep)
+                mz = frag_mz[fi]
+                mz_parts.append(mz + rng.normal(0, s.mz_jitter_ppm * 1e-6 * mz))
+                int_parts.append(np.round(inten[fi, si] * rng.uniform(0.85, 1.15, len(fi))))
+                mob_parts.append(grid[si])
+            if s.noise_points and len(grid):
+                n = s.noise_points // 3
+                mz_parts.append(rng.uniform(100, 1700, n))
+                int_parts.append(np.round(rng.exponential(s.noise_level, n)) + 1)
+                mob_parts.append(rng.choice(grid, n))
+        if not mz_parts:
+            return None
         mz = np.concatenate(mz_parts)
         order = np.argsort(mz)
         return mz[order], np.concatenate(int_parts)[order], np.concatenate(mob_parts)[order]
@@ -244,8 +318,9 @@ def write_synthetic_d(root: Path, name: str, scenario: Scenario) -> Path:
     n_scans = int(round((scenario.mobility_range[1] - scenario.mobility_range[0])
                         / scenario.scan_step))
     conn.executemany("INSERT INTO Frames VALUES (?, ?, ?, ?, ?)", [
-        (f, f * scenario.seconds_per_frame, "+", 0 if scenario.is_ms1(f) else 8, n_scans)
+        (f, f * scenario.seconds_per_frame, "+", scenario.msms_type(f), n_scans)
         for f in range(1, scenario.n_frames + 1)])
+    _write_ms2_tables(conn, scenario)
     precursors, pasef, _ = pasef_plan(scenario)
     if precursors:
         conn.execute("CREATE TABLE Precursors (Id INTEGER PRIMARY KEY, LargestPeakMz REAL, "
@@ -265,6 +340,35 @@ def write_synthetic_d(root: Path, name: str, scenario: Scenario) -> Path:
     conn.commit()
     conn.close()
     return d
+
+
+def _write_ms2_tables(conn: sqlite3.Connection, s: Scenario) -> None:
+    """Bruker's diaPASEF / prm-PASEF tables for the scenario's MS2 frames."""
+    if s.ms2_mode not in ("dia", "prm") or not s.msms_every or not s.ms2_windows:
+        return
+    frames = [f for f in range(1, s.n_frames + 1) if s.ms2_frame_windows(f)]
+    rows = [(s.scan_of(hi), s.scan_of(lo), mz, width, 25.0) for mz, width, lo, hi in s.ms2_windows]
+    if s.ms2_mode == "dia":
+        groups = s.dia_groups()
+        conn.execute("CREATE TABLE DiaFrameMsMsWindowGroups (Id INTEGER PRIMARY KEY)")
+        conn.executemany("INSERT INTO DiaFrameMsMsWindowGroups VALUES (?)", [(g + 1,) for g in range(len(groups))])
+        conn.execute("CREATE TABLE DiaFrameMsMsWindows (WindowGroup INTEGER, ScanNumBegin INTEGER, "
+                     "ScanNumEnd INTEGER, IsolationMz REAL, IsolationWidth REAL, CollisionEnergy REAL)")
+        conn.executemany("INSERT INTO DiaFrameMsMsWindows VALUES (?, ?, ?, ?, ?, ?)",
+                         [(g + 1, *rows[w]) for g, ws in enumerate(groups) for w in ws])
+        conn.execute("CREATE TABLE DiaFrameMsMsInfo (Frame INTEGER PRIMARY KEY, WindowGroup INTEGER)")
+        conn.executemany("INSERT INTO DiaFrameMsMsInfo VALUES (?, ?)", [
+            (f, next(g + 1 for g, ws in enumerate(groups) if ws == s.ms2_frame_windows(f))) for f in frames])
+    else:
+        conn.execute("CREATE TABLE PrmTargets (Id INTEGER PRIMARY KEY, ExternalId TEXT, Time REAL, "
+                     "OneOverK0 REAL, MonoisotopicMz REAL, Charge INTEGER, Description TEXT)")
+        conn.executemany("INSERT INTO PrmTargets VALUES (?, ?, ?, ?, ?, ?, ?)", [
+            (w + 1, f"T{w + 1}", None, (lo + hi) / 2, mz, None, f"target {w + 1}")
+            for w, (mz, _, lo, hi) in enumerate(s.ms2_windows)])
+        conn.execute("CREATE TABLE PrmFrameMsMsInfo (Frame INTEGER, ScanNumBegin INTEGER, ScanNumEnd INTEGER, "
+                     "IsolationMz REAL, IsolationWidth REAL, CollisionEnergy REAL, Target INTEGER)")
+        conn.executemany("INSERT INTO PrmFrameMsMsInfo VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         [(f, *rows[w], w + 1) for f in frames for w in s.ms2_frame_windows(f)])
 
 
 # ---- demo study v2: an isoAsp/Asp study in two conditions --------------------------------
@@ -396,4 +500,78 @@ def demo_project(study: DemoStudy, dataset_ids: dict[str, str], name: str = "Dem
     for i, run in enumerate(study.runs):
         p.replicates.append(Replicate(new_id("r"), dataset_ids[run.name], run.name,
                                       conds[run.condition].id, order=i))
+    return p
+
+
+# ---- diaPASEF demo: the same study acquired with MS2 windows ---------------------------
+
+DIA_REPLICATES = 2                 # per condition
+DIA_WINDOW_WIDTH = 15.0            # m/z
+
+
+def _dia_windows(species: list[Species]) -> tuple[tuple[float, float, float, float], ...]:
+    """One 15-Th window per precursor m/z (and charge), spanning its isomers' 1/K0 ± 0.04,
+    so the windows of one frame never share scans: (isolation m/z, width, 1/K0 low, high)."""
+    by_mz: dict[float, list[Species]] = {}
+    for sp in species:
+        by_mz.setdefault(round(sp.mono_mz, 1), []).append(sp)
+    out = []
+    for mz, sps in sorted(by_mz.items()):
+        lo = min(sp.mobility for sp in sps) - 0.04
+        hi = max(sp.mobility for sp in sps) + 0.04
+        out.append((mz + 2.0, DIA_WINDOW_WIDTH, round(lo, 3), round(hi, 3)))
+    return tuple(out)
+
+
+def _dia_groups(windows) -> tuple[tuple[float, float, float, float], ...]:
+    """Order the windows so that each frame's group (consecutive pairs) has disjoint 1/K0
+    ranges: greedily pair each window with the next one it does not overlap."""
+    left = sorted(windows, key=lambda w: w[2])
+    ordered = []
+    while left:
+        first = left.pop(0)
+        mate = next((w for w in left if w[2] > first[3] or w[3] < first[2]), None)
+        ordered.append(first)
+        if mate is not None:
+            left.remove(mate)
+            ordered.append(mate)
+        elif left:
+            ordered.append(first)   # acquired alone: repeat it to fill the pair
+    return tuple(ordered)
+
+
+def write_dia_study(root: Path) -> DemoStudy:
+    """Four synthetic diaPASEF runs (2 control, 2 stressed) of the demo study's isomers.
+
+    Fast frames (0.4 s, MS1 and MS2 alternating) so every window is sampled often
+    enough to integrate fragment XICs; one window per precursor m/z.
+    """
+    runs, truth = [], []
+    for ci, cond in enumerate(DEMO_CONDITIONS):
+        for r in range(DIA_REPLICATES):
+            k = ci * DIA_REPLICATES + r
+            base, t = _demo_scenario(k, ci)
+            windows = _dia_groups(_dia_windows(base.species))
+            scenario = Scenario(base.species, n_frames=720, seconds_per_frame=0.4, msms_every=2,
+                                noise_points=60, seed=100 + k, ms2_mode="dia",
+                                ms2_windows=windows, dia_group_size=2)
+            name = f"DIA_{cond[:4]}_{r + 1}"
+            d = write_synthetic_d(Path(root), f"{name}.d", scenario)
+            runs.append(DemoRun(name, cond, d, scenario))
+            truth += [{"run": name, "condition": cond, **row} for row in t]
+    return DemoStudy(runs, truth)
+
+
+def dia_demo_project(study: DemoStudy, dataset_ids: dict[str, str]):
+    """The diaPASEF study's project: ``demo_project`` plus, on every precursor, its y
+    ions above the precursor m/z (singly charged, y3 and up) as MS2 transitions."""
+    from ..core.project.model import MAX_SLOTS, fragment_transitions
+
+    p = demo_project(study, dataset_ids, name="Demo isoAsp study (diaPASEF)")
+    for _, m, pre in p.precursors():
+        frags = [t for t in fragment_transitions(m, ("y",), (1,), level="ms2", min_ordinal=3)
+                 if t.mz > pre.mz][:6]
+        for slot, t in enumerate(frags):
+            t.slot = slot if slot < MAX_SLOTS else None
+        pre.transitions += frags
     return p

@@ -14,6 +14,11 @@ All the m/z windows a peak set needs are read with one pushdown read
 (:class:`PeaksetData`). An optional 1/K0 box on a peak restricts every trace to
 that mobility range, which is how co-eluting isomers are integrated apart.
 
+Transitions with ``level == "ms2"`` (diaPASEF / prm-PASEF fragments) are read
+from the run's MS2 isolation windows instead (``ms2.Ms2Data``): each is
+integrated between the same bounds, on its window's own RT axis. They are
+reported per transition; the precursor's area stays the MS1 one.
+
 ``autopick`` finds peaks on the summed isotope chromatogram with
 ``discovery.peaks.detect_rt_peaks`` and assigns them to isomers by expected RT
 (or in order); when there are fewer RT peaks than isomers it tries to split the
@@ -52,6 +57,8 @@ from ..project.model import (
     new_id,
     split_peakset_key,
 )
+from .ms2 import Ms2Data, reference_mobility
+from .points import TracePoints
 
 # Auto-picking keeps the N largest peaks (N = isomers), so it needs no S/N bar --
 # which on sparse XICs (zero between peaks) would be set by the peaks themselves.
@@ -135,6 +142,11 @@ def ms1_transitions(p: Precursor) -> list[Transition]:
     return [t for t in p.transitions if t.level == "ms1"]
 
 
+def ms2_transitions(p: Precursor) -> list[Transition]:
+    """Fragments read from diaPASEF / prm-PASEF MS2 windows."""
+    return [t for t in p.transitions if t.level == "ms2"]
+
+
 def quant_transitions(p: Precursor) -> list[Transition]:
     """The transitions summed into the precursor area: the quantitative isotopes, or,
     for a precursor with none, its quantitative MS1 fragments."""
@@ -202,68 +214,22 @@ def _read_windows(cache, entry, windows) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
 
 
-class PeaksetData:
-    """The points of a set of m/z windows in one run, read once, and traces from them.
+class PeaksetData(TracePoints):
+    """The MS1 points of a set of m/z windows in one run, read once, and traces from
+    them; ``ms2`` holds the MS2 windows of the precursors with ms2 transitions (None
+    when there are none, or the run has no MS2 extraction)."""
 
-    Points are sorted by m/z, so a window is a slice found by binary search; RT,
-    1/K0 and box filters then run on that slice only.
-    """
-
-    def __init__(self, cache, entry, mzs, tol: MzTolerance):
-        self.tol = tol
+    def __init__(self, cache, entry, mzs, tol: MzTolerance,
+                 ms2_targets: list[tuple[float, list[float]]] | None = None):
         mzs = sorted({round(float(m), 7) for m in mzs})
         pts = _read_windows(cache, entry, target_windows(mzs, tol))
-        self.rt_axis = np.unique(cache.frame_index(entry)["retention_time"].to_numpy(float))
+        rt_axis = np.unique(cache.frame_index(entry)["retention_time"].to_numpy(float))
+        super().__init__(pts["mz"], pts["intensity"], pts["mobility"] if "mobility" in pts else None,
+                         pts["retention_time"], rt_axis, tol)
         self.has_mobility = bool(entry.mobility.get("present", True))
-        mz = pts["mz"].to_numpy(float)
-        order = np.argsort(mz, kind="stable")
-        self._mz = mz[order]
-        self._int = pts["intensity"].to_numpy(float)[order]
-        self._mob = (pts["mobility"].to_numpy(float)[order] if "mobility" in pts
-                     else np.full(len(order), np.nan))
-        self._rt = pts["retention_time"].to_numpy(float)[order]
-        self._rt_idx = np.clip(np.searchsorted(self.rt_axis, self._rt), 0, max(len(self.rt_axis) - 1, 0))
-
-    def _idx(self, mz: float, im_box=None, rt_range=None) -> np.ndarray:
-        hw = self.tol.half_width(mz)
-        lo = np.searchsorted(self._mz, mz - hw, side="left")
-        hi = np.searchsorted(self._mz, mz + hw, side="right")
-        idx = np.arange(lo, hi)
-        if im_box is not None and im_box[0] is not None:
-            mob = self._mob[idx]
-            idx = idx[(mob >= im_box[0]) & (mob <= im_box[1])]
-        if rt_range is not None:
-            rt = self._rt[idx]
-            idx = idx[(rt >= rt_range[0]) & (rt <= rt_range[1])]
-        return idx
-
-    def _union(self, mzs, im_box=None, rt_range=None) -> np.ndarray:
-        parts = [self._idx(mz, im_box, rt_range) for mz in mzs]
-        return np.unique(np.concatenate(parts)) if parts else np.array([], dtype=np.int64)
-
-    def xic(self, mz: float, im_box=None) -> np.ndarray:
-        """Intensity on ``rt_axis`` (zero where there is no signal)."""
-        i = self._idx(mz, im_box)
-        return np.bincount(self._rt_idx[i], weights=self._int[i], minlength=len(self.rt_axis))
-
-    def mobilogram(self, mzs, rt_range, im_box=None) -> tuple[np.ndarray, np.ndarray]:
-        """Summed intensity per 1/K0 bin of ``mzs`` inside ``rt_range`` (and the box)."""
-        i = self._union(mzs, im_box, rt_range)
-        i = i[np.isfinite(self._mob[i])]
-        if not len(i):
-            return np.array([]), np.array([])
-        x, inv = np.unique(self._mob[i], return_inverse=True)
-        return x, np.bincount(inv, weights=self._int[i], minlength=len(x))
-
-    def mean_mz(self, mz: float, rt_range, im_box=None) -> float:
-        i = self._idx(mz, im_box, rt_range)
-        w = self._int[i]
-        return float(np.average(self._mz[i], weights=w)) if w.sum() > 0 else float("nan")
-
-    def points(self, mzs, rt_range=None, im_box=None) -> pd.DataFrame:
-        i = self._union(mzs, im_box, rt_range)
-        return pd.DataFrame({"mz": self._mz[i], "intensity": self._int[i],
-                             "mobility": self._mob[i], "retention_time": self._rt[i]})
+        self.ms2: Ms2Data | None = None
+        if ms2_targets and cache.has_ms2(entry):
+            self.ms2 = Ms2Data(cache, entry, ms2_targets, tol)
 
 
 def peakset_mzs(project: Project, key: str) -> list[float]:
@@ -271,14 +237,22 @@ def peakset_mzs(project: Project, key: str) -> list[float]:
     return [t.mz for p in precs.values() for t in ms1_transitions(p)]
 
 
+def peakset_ms2_targets(project: Project, key: str) -> list[tuple[float, list[float]]]:
+    """(precursor m/z, fragment m/zs) of the peak set's precursors with ms2 transitions."""
+    _, precs = peakset_members(project, key)
+    return [(p.mz, [t.mz for t in ms2_transitions(p)]) for p in precs.values() if ms2_transitions(p)]
+
+
 def load_peakset(cache, entry, project: Project, key: str) -> PeaksetData:
-    return PeaksetData(cache, entry, peakset_mzs(project, key), tolerance(project.settings))
+    return PeaksetData(cache, entry, peakset_mzs(project, key), tolerance(project.settings),
+                       peakset_ms2_targets(project, key))
 
 
 def load_peaksets(cache, entry, project: Project, keys: list[str]) -> PeaksetData:
     """One read serving several peak sets of the same replicate."""
     mzs = [mz for k in keys for mz in peakset_mzs(project, k)]
-    return PeaksetData(cache, entry, mzs, tolerance(project.settings))
+    targets = [t for k in keys for t in peakset_ms2_targets(project, k)]
+    return PeaksetData(cache, entry, mzs, tolerance(project.settings), targets)
 
 
 # ---- integration ----------------------------------------------------------------------
@@ -423,7 +397,39 @@ def integrate_peak(data: PeaksetData, molecule: Molecule, precursor: Precursor, 
         precursor.id, replicate_id, peak.id, molecule.id, total, s.height, dotp, ppm,
         s.apex_rt, s.fwhm, mean_im, apex_im, _ccs(mean_im, precursor.mz, precursor.charge, settings),
         0, s.truncated, len(quant))
+    t_rows += _integrate_ms2(data, precursor, peak, replicate_id, settings, box, mean_im)
     return p_row, t_rows
+
+
+def ms2_window_for(data: PeaksetData, precursor: Precursor, peak: Peak | None,
+                   measured_im: float | None) -> int | None:
+    """The MS2 window the precursor's fragments are read in for this peak (``ms2``)."""
+    frags = ms2_transitions(precursor)
+    if data.ms2 is None or not frags:
+        return None
+    box = (peak.im_start, peak.im_end) if peak is not None and peak.im_start is not None else None
+    im = reference_mobility(box, measured_im, precursor.expected_im)
+    rt_range = (peak.rt_start, peak.rt_end) if peak is not None else None
+    return data.ms2.choose(precursor.mz, [t.mz for t in frags], im, rt_range)
+
+
+def _integrate_ms2(data: PeaksetData, precursor: Precursor, peak: Peak, replicate_id: str,
+                   settings: QuantSettings, box, measured_im: float) -> list[TransitionResult]:
+    w = ms2_window_for(data, precursor, peak, measured_im)
+    if w is None:
+        return []
+    pts = data.ms2.window(w)
+    a, b = peak.rt_start, peak.rt_end
+    rows = []
+    for t in ms2_transitions(precursor):
+        tr = integrate_trace(pts.rt_axis, pts.xic(t.mz, box), a, b, settings.background, settings.smoothing)
+        mean_im, apex_im = _mobility_stats(*pts.mobilogram([t.mz], (a, b), box))
+        # Fragments leave the TIMS as their precursor: the mobility (and CCS) is the precursor's.
+        rows.append(TransitionResult(
+            t.id, replicate_id, peak.id, tr.area, tr.height, tr.background, tr.apex_rt, tr.fwhm,
+            mean_im, apex_im, _ccs(mean_im, precursor.mz, precursor.charge, settings),
+            _ppm(pts.mean_mz(t.mz, (a, b), box), t.mz), tr.n_points, tr.truncated))
+    return rows
 
 
 def integrate_peakset(project: Project, key: str, data: PeaksetData, entry_key: str

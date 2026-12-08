@@ -243,7 +243,7 @@ function CacheCell({ d, job }: { d: Dataset; job?: Job }) {
     return (
       <span className="badge badge-info">
         <Loader2 size={12} className="spin" aria-hidden />
-        {job.state === "queued" ? "Queued" : p.stage === "finalize" ? `Sorting ${pct}%` : `Extracting ${pct}%`}
+        {job.state === "queued" ? "Queued" : p.stage === "finalize" ? `Sorting ${pct}%` : p.stage?.startsWith("ms2") ? `MS2 windows ${pct}%` : `Extracting ${pct}%`}
       </span>
     );
   }
@@ -254,6 +254,11 @@ function CacheCell({ d, job }: { d: Dataset; job?: Job }) {
         <span className="faint num" style={{ fontSize: 12 }}>
           {fmtBytes(d.cache.bytes)}
         </span>
+        {(d.cache.ms2_windows ?? 0) > 0 && (
+          <span className="badge badge-info" title="MS2 isolation windows extracted: fragment transitions can be quantified">
+            {(d.cache.ms2_kinds ?? []).map((k) => (k === "prm" ? "prm-PASEF" : "diaPASEF")).join(" + ") || "MS2"} · {d.cache.ms2_windows} windows
+          </span>
+        )}
         {(d.cache.frames_failed ?? 0) > 0 && (
           <span className="badge badge-warn" title="Some frames could not be read">
             {d.cache.frames_failed} frames failed
