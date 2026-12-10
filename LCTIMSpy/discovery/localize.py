@@ -229,12 +229,14 @@ def fragment_changes(consensus: dict, cfg: LocalizeConfig = LocalizeConfig(),
         lb = np.log2(b + pseudo) - shift
         with np.errstate(all="ignore"):
             p = stats.ttest_ind(lb, la, axis=1, equal_var=False).pvalue
+            se = np.sqrt(la.var(axis=1, ddof=1) / n_a + lb.var(axis=1, ddof=1) / n_b)
         flat = ~np.isfinite(p)                     # identical values on both sides
         p[flat] = np.where(np.abs(lr[flat]) > 0, 0.0, 1.0)
         summary["test"] = "Welch t-test on log2 relative intensity"
     else:
         model = noise or NoiseModel(np.array([]), np.array([]), 0, cfg.default_log2_sd)
         se = model.sd((mean_a + mean_b) / 2) * np.sqrt(1 / n_a + 1 / n_b)
+        se = np.maximum(se, 1e-3)
         p = 2 * stats.norm.sf(np.abs(lr) / se)
         summary["test"] = ("noise model from replicate spectra" if model.n_pairs
                            else f"default noise (log2 SD {model.default:g})")
@@ -251,6 +253,7 @@ def fragment_changes(consensus: dict, cfg: LocalizeConfig = LocalizeConfig(),
             "mz": float(mz[k]), "charge": int(charge[k]) or None,
             "rel_a": float(mean_a[k]), "rel_b": float(mean_b[k]),
             "log2_ratio": None if presence != "both" else float(lr[k]),
+            "se": float(se[k]) if np.isfinite(se[k]) else None,
             "p": None if not np.isfinite(p[k]) else float(p[k]),
             "q": None if not np.isfinite(q[k]) else float(q[k]),
             "presence_a": float(pres_a[k]), "presence_b": float(pres_b[k]),

@@ -30,6 +30,8 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
+from .denovo import DenovoConfig, localize_candidate
+from .denovo_import import DenovoImportConfig, match_denovo
 from .fragments import UnknownModification, fragment_ladder
 from .localize import (
     LocalizeConfig,
@@ -398,31 +400,46 @@ def grade(row: dict, msms: dict, cfg: MsmsConfig) -> tuple[str, str, list[str]]:
     return category, status, flags
 
 
-def add_fragment_changes(details: list[dict], lcfg: LocalizeConfig = LocalizeConfig()
-                         ) -> NoiseModel:
-    """Per-fragment A/B comparison for every candidate's MS/MS (consumes ``_pool``).
+def add_localization(rows: list[dict], details: list[dict], precursors: pd.DataFrame,
+                     lcfg: LocalizeConfig = LocalizeConfig(),
+                     dcfg: DenovoConfig = DenovoConfig(), denovo: pd.DataFrame | None = None,
+                     icfg: DenovoImportConfig = DenovoImportConfig()) -> NoiseModel:
+    """Per-fragment A/B comparison (consumes ``_pool``) and site localisation for every
+    candidate's MS/MS.
 
     The noise model for single-spectrum species is fitted once, on every species of
     the run that has replicate spectra.
     """
     pools = [d.get("_pool") or {"a": [], "b": []} for d in details]
     noise = NoiseModel.fit([p[s] for p in pools for s in ("a", "b")], lcfg)
-    for d, p in zip(details, pools):
+    for row, d, p in zip(rows, details, pools):
         d.pop("_pool", None)
+        d["localization"] = None
         if not p["a"] or not p["b"]:
             d["fragment_changes"], d["fragment_summary"] = [], None
             continue
-        rows, summary = fragment_changes(consensus_fragments(p["a"], p["b"], lcfg), lcfg, noise)
+        changes, summary = fragment_changes(consensus_fragments(p["a"], p["b"], lcfg), lcfg,
+                                            noise)
         if (d.get("a") or {}).get("pool_ambiguous") or (d.get("b") or {}).get("pool_ambiguous"):
             summary["notes"].append("includes ambiguous spectra (no clean spectrum for a species)")
         summary["noise_model"] = noise.to_dict()
-        d["fragment_changes"], d["fragment_summary"] = rows, summary
+        d["fragment_changes"], d["fragment_summary"] = changes, summary
+        hit = match_denovo(denovo, row, d, precursors, icfg)
+        d["localization"] = localize_candidate(row, changes, hit, dcfg)
     return noise
 
 
+def localization_flag(loc: dict | None) -> str | None:
+    if not loc or loc["confidence"] == "not localisable" or not loc.get("bracket"):
+        return None
+    return (f"isomerized residue localised ({loc['confidence']}, {loc['mode']} mode): "
+            f"{', '.join(loc['residues']) or '?'} in {loc['bracket']['label']}")
+
+
 def validate_msms(cache, entry, candidates: pd.DataFrame, features: pd.DataFrame | None = None,
-                  cfg: MsmsConfig = MsmsConfig(), lcfg: LocalizeConfig = LocalizeConfig()
-                  ) -> pd.DataFrame:
+                  cfg: MsmsConfig = MsmsConfig(), lcfg: LocalizeConfig = LocalizeConfig(),
+                  dcfg: DenovoConfig = DenovoConfig(), denovo: pd.DataFrame | None = None,
+                  icfg: DenovoImportConfig = DenovoImportConfig()) -> pd.DataFrame:
     """Add MS/MS evidence to every candidate and update its evidence category."""
     out = candidates.copy()
     precursors = cache.load_precursors(entry)
@@ -441,7 +458,11 @@ def validate_msms(cache, entry, candidates: pd.DataFrame, features: pd.DataFrame
         statuses.append(status)
         flag_lists.append(flags)
         cosines.append((msms.get("similarity") or {}).get("cosine", float("nan")))
-    add_fragment_changes(details, lcfg)
+    add_localization(out.to_dict(orient="records"), details, precursors, lcfg, dcfg, denovo, icfg)
+    for d, flags in zip(details, flag_lists):
+        flag = localization_flag(d.get("localization"))
+        if flag:
+            flags.append(flag)
     out["category"] = cats
     out["msms_status"] = statuses
     out["msms_cosine"] = cosines
@@ -450,4 +471,5 @@ def validate_msms(cache, entry, candidates: pd.DataFrame, features: pd.DataFrame
     out.attrs.update(candidates.attrs)
     out.attrs["msms_config"] = cfg.to_dict()
     out.attrs["localize_config"] = lcfg.to_dict()
+    out.attrs["denovo_config"] = dcfg.to_dict()
     return out

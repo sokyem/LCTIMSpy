@@ -11,6 +11,7 @@ from LCTIMSpy.core.chem import NEUTRON, PROTON
 from LCTIMSpy.core.io.cache import Cache
 from LCTIMSpy.core.io.extract import extract_to_cache
 from LCTIMSpy.discovery.candidates import discover
+from LCTIMSpy.discovery.denovo_import import sequence_mass
 from LCTIMSpy.discovery.features import find_features
 from LCTIMSpy.discovery.fragments import fragment_ladder
 from LCTIMSpy.discovery.grouping import DEAMIDATION, artifact_flags, family_links
@@ -137,9 +138,10 @@ def test_family_links_need_a_different_rt_and_the_deamidation_mass():
 
 S = dict(rt_sigma=0.08)
 SITE = 3
+PEP_MASS = sequence_mass("GVDAPLKSER", "")
 PAIR = [
-    Species("iso1", 1250.62, 2, rt=2.0, mobility=0.900, sequence="GVDAPLKSER", **S),
-    Species("iso2", 1250.62, 2, rt=3.2, mobility=0.903, sequence="GVDAPLKSER",
+    Species("iso1", PEP_MASS, 2, rt=2.0, mobility=0.900, sequence="GVDAPLKSER", **S),
+    Species("iso2", PEP_MASS, 2, rt=3.2, mobility=0.903, sequence="GVDAPLKSER",
             site=SITE, site_effect=1.2, **S),
 ]
 
@@ -153,10 +155,11 @@ def validated(tmp_path_factory):
                              frame_source=SyntheticFrameSource(scenario))
     features, _ = find_features(cache, entry)
     candidates, _ = discover(cache, entry, features)
-    return validate_msms(cache, entry, candidates, features)
+    return validate_msms(cache, entry, candidates, features), (cache, entry, features, candidates)
 
 
 def test_pipeline_reports_site_containing_fragments(validated):
+    validated, _ = validated
     pair = validated[validated["species_b"].notna()].iloc[0]
     msms = pair["msms"]
     summary = msms["fragment_summary"]
@@ -172,3 +175,30 @@ def test_pipeline_reports_site_containing_fragments(validated):
     hit = sum(np.min(np.abs(np.array(changed) - m)) <= tol for m in ladder[contains])
     assert hit >= 0.7 * contains.sum()
     assert pair["isomerization_family"] == []
+
+
+def test_pipeline_localises_the_site(validated):
+    validated, _ = validated
+    pair = validated[validated["species_b"].notna()].iloc[0]
+    loc = pair["msms"]["localization"]
+    assert loc["mode"] == "epimer"                               # no MS1 family
+    assert loc["ladder"]["source"] == "spectrum graph"
+    assert SITE in loc["bracket"]["residue_index"]
+    assert loc["confidence"] in ("high", "moderate")
+    assert any(f.startswith("isomerized residue localised") for f in pair["flags"])
+
+
+def test_pipeline_uses_a_matching_de_novo_import(validated):
+    _, (cache, entry, features, candidates) = validated
+    first = validated[0][validated[0]["species_b"].notna()].iloc[0]
+    pid = first["msms"]["b"]["spectra"][0]["precursor_id"]
+    seq = PAIR[0].sequence
+    denovo = pd.DataFrame([{
+        "engine": "peaks-denovo", "spectrum_ref": str(pid), "scan": pid, "peptide": seq,
+        "mods": "", "sequence_text": seq, "charge": 2, "precursor_mz": PAIR[0].mono_mz,
+        "rt": np.nan, "mobility": np.nan, "score": 0.95, "score_raw": 95}])
+    out = validate_msms(cache, entry, candidates, features, denovo=denovo)
+    loc = out[out["species_b"].notna()].iloc[0]["msms"]["localization"]
+    assert loc["ladder"]["source"] == "de novo (peaks-denovo)"
+    assert loc["bracket"]["residue_index"] == [SITE]
+
