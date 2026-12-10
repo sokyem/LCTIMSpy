@@ -17,11 +17,13 @@ function stageLabel(job: Job): string {
   return KIND_STAGE[job.kind] ?? "Extracting";
 }
 
-const KIND_STAGE: Record<string, string> = { "copy-local": "Copying", integrate: "Integrating", discover: "Discovering" };
+const KIND_STAGE: Record<string, string> = { "copy-local": "Copying", integrate: "Integrating", discover: "Discovering",
+                                              "discover-cid": "Confirming with CID-TIMS" };
 const KIND_NAME: Record<string, string> = {
   "copy-local": "Copy to local disk",
   integrate: "Peak picking and integration",
   discover: "Isomer discovery",
+  "discover-cid": "CID-TIMS confirmation",
 };
 
 export function JobBar() {
@@ -146,6 +148,7 @@ function resultText(job: Job): string {
   if (job.state !== "done" || !r) return "";
   if (job.kind === "integrate") return `${(r.merged ?? r.integrated ?? 0).toLocaleString()} peak sets integrated`;
   if (job.kind === "discover") return "Finished";
+  if (job.kind === "discover-cid") return "CID-TIMS confirmation finished";
   if (job.kind === "copy-local") return r.skipped ? "Local copy already up to date" : `Copied ${fmtBytes(r.bytes)}`;
   return `${(r.rows ?? 0).toLocaleString()} points · ${fmtBytes(r.bytes)}`;
 }

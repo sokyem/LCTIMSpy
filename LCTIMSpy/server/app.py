@@ -54,7 +54,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
             finish_integrate_job(projects, bus, job)
             return
-        if job.kind == "discover":
+        if job.kind in ("discover", "discover-cid"):
             bus.publish("discovery_run", {"job_id": job.id, "state": job.state,
                                           "dataset_id": job.dataset_id,
                                           "run_id": (job.result or {}).get("run_id")})

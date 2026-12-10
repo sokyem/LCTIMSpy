@@ -73,8 +73,11 @@ class DiscoveryConfig:
             d = replace(d, mode=str(o["localization_mode"]))
         if "denovo_min_score" in o:
             di = replace(di, min_score=float(o["denovo_min_score"]))
+        cid = self.cid
+        if "cid_min_rel_mobility_diff" in o:
+            cid = replace(cid, min_rel_mobility_diff=float(o["cid_min_rel_mobility_diff"]))
         return replace(self, features=f, candidates=c, msms=m, evidence=e, denovo=d,
-                       denovo_import=di)
+                       denovo_import=di, cid=cid)
 
 
 def to_jsonable(obj):

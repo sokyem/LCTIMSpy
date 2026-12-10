@@ -8,6 +8,7 @@ centres are calculated, and labelled so.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 from ..core.transforms import lttb_downsample
 from .synthetic import NEUTRON, PROTON, averagine_pattern
@@ -96,3 +97,106 @@ def candidate_detail(cache, entry, c: dict, cfg: TraceConfig = TraceConfig()) ->
                            "relative mobility difference", "Rs", "spectral similarity"],
         },
     }
+
+
+# ---- annotated species spectra for the localisation figure -----------------------------------
+
+
+def _ladder_peptide(loc: dict | None):
+    """A peptide for annotation: the imported de novo sequence, or a spectrum-graph ladder
+    that reads every residue (first option where I/L or K/Q is ambiguous). None otherwise."""
+    from ..core.chem import parse_peptide
+
+    if not loc:
+        return None, None
+    den = loc.get("denovo")
+    if den and (loc.get("ladder") or {}).get("source", "").startswith("de novo"):
+        text = den["peptide"]
+        mods = {}
+        for part in filter(None, (den.get("mods") or "").split(";")):
+            pos, _, d = part.partition(":")
+            mods[int(pos)] = d
+        out = (f"[{mods[0]}]-" if 0 in mods else "") + "".join(
+            r + (f"[{mods[i + 1]}]" if i + 1 in mods else "") for i, r in enumerate(text))
+        if len(text) + 1 in mods:
+            out += f"-[{mods[len(text) + 1]}]"
+        try:
+            return parse_peptide(out), "de novo"
+        except ValueError:
+            return None, None
+    segs = [s for s in loc.get("segments") or [] if s["kind"] in ("residue", "pair", "gap")]
+    if not segs or any(s["kind"] != "residue" for s in segs) or \
+            any(s["kind"] in ("n-term", "c-term") for s in loc.get("segments") or []):
+        return None, None
+    seq = ""
+    for s in segs:
+        r = s["residues"][0]
+        if r == "M(ox)":
+            seq += "M[Oxidation]"
+        elif r == "pE":
+            return None, None
+        else:
+            seq += r
+    try:
+        return parse_peptide(seq), "spectrum graph"
+    except ValueError:
+        return None, None
+
+
+def species_annotations(cache, entry, c: dict) -> dict | None:
+    """Annotation documents (``figures/msms.ts`` shape) of species A's and B's best
+    spectra, labelled with the ladder's b/y ions, for the annotated mirror figure."""
+    from ..core.quant.msms import AnnotationSettings, annotate
+
+    msms = c.get("msms") or {}
+    loc = msms.get("localization")
+    ids = {k: (msms.get(k) or {}).get("best_precursor") for k in ("a", "b")}
+    if not all(ids.values()):
+        return None
+    pre = cache.load_precursors(entry)
+    if pre.empty:
+        return None
+    pre = pre.set_index("precursor_id")
+    raw = cache.load_msms(entry, list(ids.values()))
+    peptide, source = _ladder_peptide(loc)
+    settings = AnnotationSettings()
+    out = {"source": source, "sequence": peptide.residues if peptide else None}
+    for k, pid in ids.items():
+        if pid not in raw or pid not in pre.index:
+            return None
+        mz, it = raw[pid]
+        p = pre.loc[pid]
+        ann = annotate(mz, it, peptide, float(c["mono_mz"]), int(c["charge"]), settings,
+                       float(p["isolation_mz"]), float(p["isolation_width"]))
+        if peptide is None and loc:
+            _label_from_ladder(ann, loc, settings.tol_ppm)
+        name = f"Species {k.upper()}"
+        out[k] = {
+            "precursor_id": str(pid), "molecule_id": "", "molecule": name,
+            "sequence": peptide.residues if peptide else None,
+            "precursor_mz": float(c["mono_mz"]), "charge": int(c["charge"]),
+            "replicate_id": "", "replicate": name, "spectrum_id": int(pid),
+            "rt": float(p["rt"]), "mobility": None if pd.isna(p["mobility"]) else float(p["mobility"]),
+            "collision_energy": None if pd.isna(p["collision_energy"]) else float(p["collision_energy"]),
+            "tol_ppm": settings.tol_ppm,
+            "note": None if peptide else "ladder with gaps: labelled from the spectrum graph",
+            **ann,
+        }
+    return out
+
+
+def _label_from_ladder(ann: dict, loc: dict, tol_ppm: float) -> None:
+    """Label peaks with the spectrum-graph ion names whose number is known."""
+    import re
+
+    peaks = ann["peaks"]
+    mzs = np.array([p["mz"] for p in peaks])
+    for f in loc.get("fragments") or []:
+        m = re.fullmatch(r"([by])(\d+)", f.get("label") or "")
+        if not m or not len(mzs):
+            continue
+        k = int(np.argmin(np.abs(mzs - f["mz"])))
+        if abs(mzs[k] - f["mz"]) > max(f["mz"] * tol_ppm * 1e-6, 0.005):
+            continue
+        peaks[k].update(label=f["label"], ion_type=m.group(1), ordinal=int(m.group(2)), charge=1,
+                        theo_mz=f["mz"], ppm=float((mzs[k] - f["mz"]) / f["mz"] * 1e6))

@@ -401,6 +401,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discovery/denovo-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Denovo Preview */
+        post: operations["denovo_preview_api_discovery_denovo_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/runs": {
         parameters: {
             query?: never;
@@ -413,6 +430,26 @@ export interface paths {
         put?: never;
         /** Start Run */
         post: operations["start_run_api_discovery_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/runs/{run_id}/cid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach Cid Run
+         * @description Confirm a saved run's localisations with a CID-TIMS dataset (a background job).
+         */
+        post: operations["attach_cid_run_api_discovery_runs__run_id__cid_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1231,6 +1268,13 @@ export interface components {
             /** Series */
             series: components["schemas"]["SeriesOut"][];
         };
+        /** CidAttachIn */
+        CidAttachIn: {
+            /** Dataset Id */
+            dataset_id: string;
+            /** Min Rel Mobility Diff */
+            min_rel_mobility_diff?: number | null;
+        };
         /** CloseProjectIn */
         CloseProjectIn: {
             /**
@@ -1342,6 +1386,13 @@ export interface components {
             /** Group */
             group?: string | null;
         };
+        /** DenovoPreviewIn */
+        DenovoPreviewIn: {
+            /** Path */
+            path: string;
+            /** Engine */
+            engine?: ("peaks" | "casanovo") | null;
+        };
         /** DiscoveryOverrides */
         DiscoveryOverrides: {
             /** Mass Ppm */
@@ -1362,6 +1413,12 @@ export interface components {
             min_snr?: number | null;
             /** Isotope Min Cosine */
             isotope_min_cosine?: number | null;
+            /** Localization Mode */
+            localization_mode?: ("auto" | "isoasp" | "epimer" | "any") | null;
+            /** Denovo Min Score */
+            denovo_min_score?: number | null;
+            /** Cid Min Rel Mobility Diff */
+            cid_min_rel_mobility_diff?: number | null;
         };
         /** DiscoveryRunIn */
         DiscoveryRunIn: {
@@ -1371,6 +1428,12 @@ export interface components {
             psm_path?: string | null;
             /** Psm Engine */
             psm_engine?: ("peaks" | "msfragger" | "maxquant" | "mzidentml" | "mztab") | null;
+            /** Denovo Path */
+            denovo_path?: string | null;
+            /** Denovo Engine */
+            denovo_engine?: ("peaks" | "casanovo") | null;
+            /** Cid Dataset Id */
+            cid_dataset_id?: string | null;
             /** @default {} */
             overrides: components["schemas"]["DiscoveryOverrides"];
         };
@@ -3045,6 +3108,39 @@ export interface operations {
             };
         };
     };
+    denovo_preview_api_discovery_denovo_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DenovoPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_runs_api_discovery_runs_get: {
         parameters: {
             query?: never;
@@ -3075,6 +3171,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DiscoveryRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_cid_run_api_discovery_runs__run_id__cid_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CidAttachIn"];
             };
         };
         responses: {

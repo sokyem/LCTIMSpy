@@ -530,6 +530,25 @@ table.data tr[aria-selected="true"] td { background: color-mix(in srgb, var(--pr
 .plot-eic { height: clamp(240px, 32vh, 360px); }
 .plot-mob { height: clamp(200px, 26vh, 300px); }
 .plot-box { height: 380px; }
+
+/* ---- isomerized-site ladder (Localization.tsx) ------------------------------ */
+
+.ladder-chips { display: flex; flex-wrap: wrap; gap: 2px; align-items: flex-end; }
+.ladder-chip {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 2px;
+  min-width: 22px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.ladder-chip.gap { color: var(--text-faint); }
+.ladder-chip.in-bracket { border-color: var(--accent); background: var(--accent-soft); }
+.ladder-bar { width: 10px; border-radius: 2px 2px 0 0; background: var(--text-muted); }
+.ladder-chip.in-bracket .ladder-bar { background: var(--accent); }
 .plot-hint {
   display: flex;
   align-items: center;

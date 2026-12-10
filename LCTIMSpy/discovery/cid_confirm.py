@@ -323,3 +323,28 @@ def confirm_records(cache, entry, records: list[dict], cfg: CidConfig = CidConfi
         if flag:
             r["flags"] = [f for f in r.get("flags", []) if not f.startswith("CID-TIMS")] + [flag]
     return records
+
+
+def fragment_mobilograms(cache, entry, cid: dict, cfg: CidConfig = CidConfig()) -> list[dict]:
+    """Mobilograms of each tested fragment in species A's and B's CID-TIMS windows."""
+    mapping = cid.get("rt_map")
+    frags = cid.get("fragments") or []
+    if not mapping or not frags:
+        return []
+    windows = [isotope_windows(f["mz"], f.get("charge") or 1, cfg.fragment_isotopes, cfg.ppm)
+               for f in frags]
+    pts = cache.load_mz_window(entry, [w for ws in windows for w in ws],
+                               columns=("mz", "intensity", "mobility", "frame"))
+    mz = pts["mz"].to_numpy(float)
+    out = []
+    for f, ws in zip(frags, windows):
+        m = np.zeros(len(pts), dtype=bool)
+        for lo, hi in ws:
+            m |= (mz >= lo) & (mz <= hi)
+        sub = pts[m]
+        rec = {"mz": f["mz"]}
+        for key in ("a", "b"):
+            x, y, _ = _mobilogram(sub, mapping[key])
+            rec[key] = {"x": x.tolist(), "y": y.tolist()}
+        out.append(rec)
+    return out
