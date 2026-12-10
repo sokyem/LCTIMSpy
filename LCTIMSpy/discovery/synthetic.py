@@ -42,6 +42,11 @@ class Species:
     # 0 = fragment intensities identical to any species of the same sequence;
     # > 0 perturbs them (isomer-specific fragmentation), deterministically.
     msms_variant: float = 0.0
+    # Ground truth for site localisation: the 1-based residue whose isomerization
+    # changes fragmentation. Only fragments containing it (b_k, k >= site; y_j,
+    # j >= n - site + 1) are scaled, by exp(+/-site_effect) with a fixed sign each.
+    site: int | None = None
+    site_effect: float = 0.0
     # Relative isotope intensities; None = averagine. A different pattern at the
     # same nominal mass models an isobaric species of another composition.
     isotope_pattern: tuple[float, ...] | None = None
@@ -121,6 +126,13 @@ def _crc(text: str) -> int:
     return zlib.crc32(text.encode())
 
 
+def site_containing(sequence: str, site: int) -> np.ndarray:
+    """Per ``fragment_ladder`` ion (b1..b(n-1), y1..y(n-1)): 1 if it contains residue ``site``."""
+    n = len(sequence)
+    k = np.arange(1, n)
+    return np.concatenate([k >= site, k >= n - site + 1]).astype(float)
+
+
 def fragment_pattern(sp: Species) -> tuple[np.ndarray, np.ndarray]:
     """Deterministic fragment m/z and relative intensities for one species.
 
@@ -140,6 +152,9 @@ def fragment_pattern(sp: Species) -> tuple[np.ndarray, np.ndarray]:
     if sp.msms_variant:
         rel = rel * np.exp(sp.msms_variant *
                            np.random.default_rng(_crc(sp.name + "variant")).normal(0, 1, len(rel)))
+    if sp.sequence and sp.site and sp.site_effect:
+        rel = rel * np.exp(sp.site_effect * site_containing(sp.sequence, sp.site)
+                           * np.random.default_rng(_crc(sp.sequence + "site")).choice([-1, 1], len(rel)))
     return mz, rel / rel.max()
 
 

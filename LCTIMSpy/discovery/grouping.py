@@ -98,6 +98,51 @@ def artifact_flags(features: pd.DataFrame, cfg: GroupingConfig = GroupingConfig(
     return flags
 
 
+# Asn deamidation / Asp isomerization go through a succinimide: Asn (M) -> succinimide
+# (M - NH3) -> Asp + isoAsp (M + 0.984); Asp (M) -> succinimide (M - H2O) -> isoAsp/D-Asp.
+# Each relation is (mass of the related feature minus the pair's mass, what it means).
+DEAMIDATION = 0.984016
+FAMILY_RELATIONS = (
+    (+DEAMIDATION, "+0.984 Da: deamidation product of this pair (pair = Asn form)"),
+    (-DEAMIDATION, "-0.984 Da: Asn form of this pair (pair = deamidated Asp/isoAsp)"),
+    (-NEUTRAL_LOSSES["NH3"], "-17.027 Da: succinimide of this pair (pair = Asn form), "
+                             "or N-terminal Gln -> pyroGlu"),
+    (+NEUTRAL_LOSSES["NH3"], "+17.027 Da: Asn form of this pair (pair = succinimide)"),
+    (-NEUTRAL_LOSSES["H2O"], "-18.011 Da: succinimide of this pair (pair = Asp form), "
+                             "or N-terminal Glu -> pyroGlu"),
+    (+NEUTRAL_LOSSES["H2O"], "+18.011 Da: Asp form of this pair (pair = succinimide)"),
+)
+
+
+def family_links(neutral_mass: float, rt_apexes: list[float], features: pd.DataFrame | None,
+                 cfg: GroupingConfig = GroupingConfig()) -> list[dict]:
+    """Features related to an isomer pair by the Asn/Asp isomerization pathway.
+
+    Unlike the artifact relations, the related feature must elute at a *different*
+    RT from every species of the pair: a coeluting -17/-18 Da feature is an in-source
+    loss. A +/-0.984 Da partner must sit closer to 0.984 than to the 13C spacing
+    (1.003), so a misassigned isotope is not taken for deamidation.
+    """
+    if features is None or features.empty or not np.isfinite(neutral_mass):
+        return []
+    f = features[features["neutral_mass"].notna()]
+    mass = f["neutral_mass"].to_numpy(float)
+    rt = f["rt_apex"].to_numpy(float)
+    out = []
+    for delta, meaning in FAMILY_RELATIONS:
+        for j in _near(mass, neutral_mass + delta, cfg.mass_ppm):
+            diff = mass[j] - neutral_mass
+            if abs(delta) == DEAMIDATION and abs(abs(diff) - NEUTRON) <= abs(abs(diff) - DEAMIDATION):
+                continue
+            if any(abs(rt[j] - r) <= cfg.coelution_rt for r in rt_apexes if np.isfinite(r)):
+                continue
+            row = f.iloc[j]
+            out.append({"feature_id": int(row["feature_id"]), "delta": float(diff),
+                        "relation": meaning, "mz": float(row["mz"]),
+                        "charge": int(row["charge"]), "rt": float(row["rt_apex"])})
+    return out
+
+
 def is_exclusionary(flag: str) -> bool:
     """Flags that make a feature an artifact of another, not a distinct species."""
     return flag.startswith(("possible isotope", "possible Na+", "possible K+", "possible NH4+",

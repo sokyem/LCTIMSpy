@@ -25,6 +25,7 @@ from ..core.progress import CancelToken, ProgressEvent, ProgressReporter, null_r
 from .candidates import CLASSES, CandidateConfig, discover
 from .evidence import EvidenceConfig, add_data_evidence, summarize_support
 from .features import FeatureFinderConfig, find_features
+from .localize import LocalizeConfig
 from .msms import MsmsConfig, validate_msms
 from .psms import read_psms
 
@@ -35,6 +36,7 @@ class DiscoveryConfig:
     candidates: CandidateConfig = field(default_factory=CandidateConfig)
     msms: MsmsConfig = field(default_factory=MsmsConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
+    localize: LocalizeConfig = field(default_factory=LocalizeConfig)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -151,7 +153,7 @@ def run_discovery(cache, entry, out_dir: Path, psm_path: str | None = None,
     reporter(ProgressEvent("msms", 0, 1, "Validating with MS/MS"))
     t = time.perf_counter()
     if len(candidates):
-        candidates = validate_msms(cache, entry, candidates, features, cfg.msms)
+        candidates = validate_msms(cache, entry, candidates, features, cfg.msms, cfg.localize)
         candidates["data_support"] = [summarize_support(r) for r in candidates.to_dict(orient="records")]
     timings["msms_s"] = time.perf_counter() - t
     reporter(ProgressEvent("msms", 1, 1, "Saving"))

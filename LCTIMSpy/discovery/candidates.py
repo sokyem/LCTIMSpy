@@ -36,7 +36,13 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from .grouping import GroupingConfig, artifact_flags, group_by_mass, is_exclusionary
+from .grouping import (
+    GroupingConfig,
+    artifact_flags,
+    family_links,
+    group_by_mass,
+    is_exclusionary,
+)
 from .psms import PROTON
 from .sequence_first import SequenceFirstConfig, _rt_clusters, filter_psms
 from .traces import SpeciesAnalysis, TraceConfig, analyze_species
@@ -422,8 +428,16 @@ def discover(cache, entry, features: pd.DataFrame | None = None,
                 if reason not in twin["exclusion_reasons"]:
                     twin["exclusion_reasons"].append(reason)
                     twin["status"] = "excluded"
+    charged = features[features["charge"].notna()] if features is not None and len(features) \
+        else None
     for r in rows:
         r.setdefault("mod_keys", [r["mod_key"]] if r["mod_key"] else [])
+        apexes = [s["rt_apex"] for s in (r["species_a"], r["species_b"]) if s is not None]
+        r["isomerization_family"] = family_links(r["neutral_mass"], apexes, charged,
+                                                 cfg.grouping)
+        if r["isomerization_family"]:
+            r["flags"].append("Asn/Asp isomerization family: " + "; ".join(
+                f"feature {x['feature_id']} ({x['relation']})" for x in r["isomerization_family"]))
     _post_checks(rows, cfg)
     df = pd.DataFrame(rows)
     if len(df):
