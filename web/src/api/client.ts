@@ -1,5 +1,6 @@
 // Thin typed wrapper over fetch. Auth rides on the HttpOnly session cookie set
 // when the app was opened with ?token=..., so no token handling lives here.
+import type { Annotation } from "../figures/msms";
 import type { components } from "./schema";
 
 type S = components["schemas"];
@@ -222,6 +223,120 @@ export interface DiscoveryCandidate {
   msms_cosine?: number | null;
   data_evidence?: DataEvidence | null;
   data_support?: DataSupport | null;
+  isomerization_family?: FamilyLink[];
+  site?: SiteSummary | null;
+  cid_tims?: CidTims | null;
+}
+/** A feature related to the pair by the Asn -> succinimide -> Asp/isoAsp pathway (L1). */
+export interface FamilyLink {
+  feature_id: number;
+  delta: number;
+  relation: string;
+  mz: number;
+  charge: number;
+  rt: number;
+}
+export interface SiteSummary {
+  confidence: SiteConfidence;
+  mode: LocalizationMode;
+  residues: string[];
+  label: string | null;
+  ladder: string | null;
+}
+export type SiteConfidence = "high" | "moderate" | "low" | "not localisable";
+export type LocalizationMode = "auto" | "isoasp" | "epimer" | "any";
+/** Per-fragment comparison of species B with species A (L1). */
+export interface FragmentChange {
+  mz: number;
+  charge: number | null;
+  rel_a: number;
+  rel_b: number;
+  log2_ratio: number | null;
+  se: number | null;
+  p: number | null;
+  q: number | null;
+  presence_a: number;
+  presence_b: number;
+  presence: "both" | "A only" | "B only";
+  changed: boolean;
+}
+export interface FragmentSummary {
+  n_spectra_a: number;
+  n_spectra_b: number;
+  n_fragments: number;
+  n_changed: number;
+  test: string | null;
+  indicative: boolean;
+  normalisation_log2_shift: number;
+  notes: string[];
+}
+export interface LadderSegment {
+  start: number;
+  end: number;
+  kind: "residue" | "pair" | "gap" | "n-term" | "c-term";
+  residues: string[];
+  n_residues: number | null;
+  label: string;
+  posterior: number;
+  allowed: boolean;
+}
+export interface LadderFragment {
+  index: number;
+  mz: number;
+  series: "b" | "y";
+  prefix: number;
+  log2_ratio: number;
+  se: number;
+  changed: boolean;
+  label: string;
+  contains_best?: boolean;
+}
+/** Site localisation (L2): ladder segments with a posterior, bracket and confidence. */
+export interface Localization {
+  mode: LocalizationMode;
+  mode_reason: string;
+  segments: LadderSegment[];
+  fragments: LadderFragment[];
+  bracket: { segments: number[]; posterior: number; residue_index: number[] | null; label: string } | null;
+  best_segment: number | null;
+  residues: string[];
+  evidence_log_lr: number | null;
+  confidence: SiteConfidence;
+  notes: string[];
+  ladder: { sequence: string; tags: string[]; coverage: number; complementary_fraction: number | null; source: string } | null;
+  denovo: { peptide: string; sequence_text: string; engine: string; score: number; consistent: boolean | null } | null;
+  spectrum_graph?: { sequence: string; tags: string[]; coverage: number } | null;
+}
+export type CidVerdict = "differs" | "same" | "not observed" | "not co-eluting";
+export interface CidFragment {
+  mz: number;
+  charge: number;
+  series: "b" | "y" | null;
+  label: string | null;
+  prefix: number | null;
+  contains_site: boolean;
+  changed_in_dda: boolean;
+  coelution: number | null;
+  mobility_a: number | null;
+  mobility_b: number | null;
+  delta_mobility: number | null;
+  rel_diff_pct: number | null;
+  ccs_a: number | null;
+  ccs_b: number | null;
+  delta_ccs: number | null;
+  n_populations: number | null;
+  verdict: CidVerdict;
+}
+/** CID-TIMS confirmation (L3). */
+export interface CidTims {
+  dataset_id: string | null;
+  rt_map: { shared: boolean; offset: number; method: string; a: number[]; b: number[] } | null;
+  fragments: CidFragment[];
+  verdict: "supports" | "contradicts" | "inconclusive" | "not found" | "not assessed";
+  summary?: string;
+  differing_fragments?: number[];
+  segment_agreement?: { segment: number; label: string; consistent: number; of: number; best: boolean }[];
+  notes: string[];
 }
 export interface Envelope {
   intensities: number[];
@@ -299,7 +414,13 @@ export interface CandidateDetail {
     similarity: { cosine: number | null; spectral_angle: number | null; n_matched: number; pearson: number | null } | null;
     annotation: Record<string, { a: { fraction: number | null; n_ions: number } | null; b: { fraction: number | null; n_ions: number } | null }>;
     differential_fragments: { mz: number; a: number; b: number; log_ratio: number | null }[];
+    fragment_changes?: FragmentChange[];
+    fragment_summary?: FragmentSummary | null;
+    localization?: Localization | null;
   };
+  /** Species A's and B's best spectra annotated with the ladder (figures/msms.ts shape). */
+  figure?: { source: string | null; sequence: string | null; a: Annotation; b: Annotation } | null;
+  cid_mobilograms?: { mz: number; a: { x: number[]; y: number[] }; b: { x: number[]; y: number[] } }[] | null;
   detail: {
     coordinate: string | null;
     chromatogram: { rt: number[]; intensity: number[]; isotopes_summed: number; ppm: number };

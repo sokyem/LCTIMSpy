@@ -23,8 +23,12 @@ import pandas as pd
 
 from ..core.progress import CancelToken, ProgressEvent, ProgressReporter, null_reporter
 from .candidates import CLASSES, CandidateConfig, discover
+from .cid_confirm import CidConfig, confirm_records
+from .denovo import DenovoConfig
+from .denovo_import import DenovoImportConfig, read_denovo
 from .evidence import EvidenceConfig, add_data_evidence, summarize_support
 from .features import FeatureFinderConfig, find_features
+from .localize import LocalizeConfig
 from .msms import MsmsConfig, validate_msms
 from .psms import read_psms
 
@@ -35,6 +39,10 @@ class DiscoveryConfig:
     candidates: CandidateConfig = field(default_factory=CandidateConfig)
     msms: MsmsConfig = field(default_factory=MsmsConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
+    localize: LocalizeConfig = field(default_factory=LocalizeConfig)
+    denovo: DenovoConfig = field(default_factory=DenovoConfig)
+    denovo_import: DenovoImportConfig = field(default_factory=DenovoImportConfig)
+    cid: CidConfig = field(default_factory=CidConfig)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -60,7 +68,16 @@ class DiscoveryConfig:
                 m = replace(m, **{key: float(o[key])})
         if "min_snr" in o:
             f = replace(f, min_snr=float(o["min_snr"]))
-        return replace(self, features=f, candidates=c, msms=m, evidence=e)
+        d, di = self.denovo, self.denovo_import
+        if "localization_mode" in o:
+            d = replace(d, mode=str(o["localization_mode"]))
+        if "denovo_min_score" in o:
+            di = replace(di, min_score=float(o["denovo_min_score"]))
+        cid = self.cid
+        if "cid_min_rel_mobility_diff" in o:
+            cid = replace(cid, min_rel_mobility_diff=float(o["cid_min_rel_mobility_diff"]))
+        return replace(self, features=f, candidates=c, msms=m, evidence=e, denovo=d,
+                       denovo_import=di, cid=cid)
 
 
 def to_jsonable(obj):
@@ -112,7 +129,9 @@ def select_run_psms(psms: pd.DataFrame, dataset_name: str) -> tuple[pd.DataFrame
 def run_discovery(cache, entry, out_dir: Path, psm_path: str | None = None,
                   psm_engine: str | None = None, cfg: DiscoveryConfig = DiscoveryConfig(),
                   reporter: ProgressReporter = null_reporter,
-                  cancel: CancelToken | None = None, dataset_name: str | None = None) -> dict:
+                  cancel: CancelToken | None = None, dataset_name: str | None = None,
+                  denovo_path: str | None = None, denovo_engine: str | None = None,
+                  cid_entry=None, cid_dataset_id: str | None = None) -> dict:
     cancel = cancel or CancelToken()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -135,6 +154,14 @@ def run_discovery(cache, entry, out_dir: Path, psm_path: str | None = None,
                     "total": len(all_psms), "used": len(psms), "note": note}
     cancel.raise_if_cancelled()
 
+    denovo = None
+    denovo_info = None
+    if denovo_path:
+        reporter(ProgressEvent("denovo", 0, 1, "Reading de novo results"))
+        denovo = read_denovo(denovo_path, denovo_engine)
+        denovo_info = {"path": str(denovo_path), "engine": denovo.attrs.get("engine"),
+                       "total": len(denovo)}
+
     reporter(ProgressEvent("candidates", 0, 1, "Discovering candidates"))
     t = time.perf_counter()
     candidates, excluded = discover(cache, entry, features, psms, cfg.candidates)
@@ -151,12 +178,20 @@ def run_discovery(cache, entry, out_dir: Path, psm_path: str | None = None,
     reporter(ProgressEvent("msms", 0, 1, "Validating with MS/MS"))
     t = time.perf_counter()
     if len(candidates):
-        candidates = validate_msms(cache, entry, candidates, features, cfg.msms)
+        candidates = validate_msms(cache, entry, candidates, features, cfg.msms, cfg.localize,
+                                   cfg.denovo, denovo, cfg.denovo_import)
         candidates["data_support"] = [summarize_support(r) for r in candidates.to_dict(orient="records")]
     timings["msms_s"] = time.perf_counter() - t
     reporter(ProgressEvent("msms", 1, 1, "Saving"))
 
     records = to_jsonable(candidates.to_dict(orient="records")) if len(candidates) else []
+    cid_info = None
+    if cid_entry is not None and records:
+        reporter(ProgressEvent("cid", 0, 1, "CID-TIMS confirmation"))
+        t = time.perf_counter()
+        records = to_jsonable(confirm_records(cache, cid_entry, records, cfg.cid, cid_dataset_id))
+        timings["cid_s"] = time.perf_counter() - t
+        cid_info = cid_summary(records, cid_dataset_id, cid_entry)
     (out_dir / "candidates.json").write_text(json.dumps(records), encoding="utf-8")
     features.drop(columns=[c for c in ("isotope_intensities", "trace_ids") if c in features]) \
         .to_parquet(out_dir / "features.parquet", index=False)
@@ -167,7 +202,8 @@ def run_discovery(cache, entry, out_dir: Path, psm_path: str | None = None,
     meta = to_jsonable({
         "created": started, "finished": time.time(), "timings": timings,
         "dataset": entry.dataset.to_dict(), "cache_key": entry.key, "mobility": entry.mobility,
-        "psms": psm_info, "excluded_psms": len(excluded), "n_features": len(features),
+        "psms": psm_info, "denovo": denovo_info, "cid_tims": cid_info,
+        "excluded_psms": len(excluded), "n_features": len(features),
         "n_charged_features": int(features["charge"].notna().sum()) if len(features) else 0,
         "counts": counts, "config": cfg.to_dict(), "notes": notes,
     })
@@ -192,3 +228,28 @@ def summarize(records: list[dict]) -> dict:
 
 def new_run_id() -> str:
     return uuid.uuid4().hex[:10]
+
+
+def cid_summary(records: list[dict], dataset_id: str | None, cid_entry) -> dict:
+    verdicts: dict[str, int] = {}
+    for r in records:
+        v = (r.get("cid_tims") or {}).get("verdict", "not assessed")
+        verdicts[v] = verdicts.get(v, 0) + 1
+    return {"dataset_id": dataset_id, "dataset": cid_entry.dataset.to_dict(),
+            "cache_key": cid_entry.key, "verdicts": verdicts}
+
+
+def attach_cid(run_dir: Path, cache, cid_entry, dataset_id: str | None,
+               cfg: CidConfig = CidConfig(), reporter: ProgressReporter = null_reporter) -> dict:
+    """Run CID-TIMS confirmation on a saved discovery run and rewrite its results."""
+    run_dir = Path(run_dir)
+    records = json.loads((run_dir / "candidates.json").read_text(encoding="utf-8"))
+    reporter(ProgressEvent("cid", 0, 1, "CID-TIMS confirmation"))
+    records = to_jsonable(confirm_records(cache, cid_entry, records, cfg, dataset_id))
+    (run_dir / "candidates.json").write_text(json.dumps(records), encoding="utf-8")
+    meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    meta["cid_tims"] = to_jsonable(cid_summary(records, dataset_id, cid_entry))
+    meta.setdefault("config", {})["cid"] = to_jsonable(cfg.to_dict())
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    reporter(ProgressEvent("cid", 1, 1, "Saved"))
+    return meta

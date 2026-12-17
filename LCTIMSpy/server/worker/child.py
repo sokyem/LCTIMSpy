@@ -194,12 +194,37 @@ def run_discover(spec: dict, token) -> dict:
         raise CacheError("the dataset's extraction is no longer in the cache; extract it again")
     out_dir = Path(spec["out_dir"])
     announce_temp_dir(out_dir)
+    cid_entry = None
+    if spec.get("cid_cache_key"):
+        cid_entry = cache.get(spec["cid_cache_key"])
+        if cid_entry is None:
+            raise CacheError("the CID-TIMS dataset's extraction is no longer in the cache")
     meta = run_discovery(cache, entry, out_dir, psm_path=spec.get("psm_path"),
                          psm_engine=spec.get("psm_engine"),
                          cfg=DiscoveryConfig().with_overrides(spec.get("overrides")),
                          reporter=ThrottledReporter(), cancel=token,
-                         dataset_name=spec.get("dataset_name"))
+                         dataset_name=spec.get("dataset_name"),
+                         denovo_path=spec.get("denovo_path"),
+                         denovo_engine=spec.get("denovo_engine"),
+                         cid_entry=cid_entry, cid_dataset_id=spec.get("cid_dataset_id"))
     return {"run_id": out_dir.name, "counts": meta["counts"], "notes": meta["notes"]}
+
+
+def run_discover_cid(spec: dict, token) -> dict:
+    """CID-TIMS confirmation on a saved discovery run (cache only)."""
+    from ...core.errors import CacheError
+    from ...core.io.cache import Cache
+    from ...discovery.pipeline import DiscoveryConfig, attach_cid
+
+    cache = Cache(spec.get("cache_dir"))
+    cid_entry = cache.get(spec["cid_cache_key"])
+    if cid_entry is None:
+        raise CacheError("the CID-TIMS dataset's extraction is no longer in the cache")
+    run_dir = Path(spec["run_dir"])
+    cfg = DiscoveryConfig().with_overrides(spec.get("overrides")).cid
+    meta = attach_cid(run_dir, cache, cid_entry, spec.get("cid_dataset_id"), cfg,
+                      reporter=ThrottledReporter())
+    return {"run_id": run_dir.name, "verdicts": meta["cid_tims"]["verdicts"]}
 
 
 def run_integrate(spec: dict, token) -> dict:
@@ -232,7 +257,7 @@ def run_integrate(spec: dict, token) -> dict:
 
 
 RUNNERS = {"extract": run_extract, "copy": run_copy, "discover": run_discover,
-           "integrate": run_integrate}
+           "discover-cid": run_discover_cid, "integrate": run_integrate}
 
 
 def main(argv: list[str] | None = None) -> int:

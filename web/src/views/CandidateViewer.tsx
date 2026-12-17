@@ -11,6 +11,7 @@ import { SERIES_DARK, SERIES_LIGHT } from "../lib/palette";
 import { useDarkMode } from "../lib/theme";
 import { useFetch } from "../lib/useFetch";
 import { useStore } from "../store";
+import { LocalizationSection } from "./Localization";
 import { prettyKey, SUPPORT_BADGE } from "./DiscoveryView";
 
 const CRITERION_LABEL: Record<string, string> = {
@@ -51,7 +52,9 @@ export function CandidateViewer({ runId, candidateId, onClose }: { runId: string
     const pane = el?.closest<HTMLElement>(".main");
     if (el && pane) pane.scrollTo({ top: pane.scrollTop + el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12, behavior: "smooth" });
   }, [candidateId]);
-  const res = useFetch<CandidateDetail>(`${runId}/${candidateId}`, (signal) =>
+  // The version refetches the candidate when a CID-TIMS confirmation finishes for this run.
+  const version = useStore((s) => s.discoveryVersion);
+  const res = useFetch<CandidateDetail>(`${runId}/${candidateId}-${version}`, (signal) =>
     api.get(`/discovery/runs/${runId}/candidates/${candidateId}`, signal),
   );
 
@@ -87,8 +90,10 @@ function Detail({ d, dark, runId }: { d: CandidateDetail; dark: boolean; runId: 
         <Criteria c={c} />
         <Evidence d={d} />
       </div>
-      {d.detail?.mirror && <Mirror mirror={d.detail.mirror} col={col} dark={dark} />}
-      {d.msms.differential_fragments.length > 0 && <Differential rows={d.msms.differential_fragments} />}
+      {/* The annotated A-vs-B figure in the localisation section replaces the stick mirror when a ladder exists. */}
+      {d.detail?.mirror && !d.figure && <Mirror mirror={d.detail.mirror} col={col} dark={dark} />}
+      {d.msms.differential_fragments.length > 0 && !d.msms.fragment_changes?.length && <Differential rows={d.msms.differential_fragments} />}
+      <LocalizationSection d={d} dark={dark} runId={runId} col={col} />
       <Handoff c={c} runId={runId} />
       {d.detail && (
         <p className="faint" style={{ fontSize: 12 }}>

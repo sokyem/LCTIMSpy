@@ -42,6 +42,11 @@ class Species:
     # 0 = fragment intensities identical to any species of the same sequence;
     # > 0 perturbs them (isomer-specific fragmentation), deterministically.
     msms_variant: float = 0.0
+    # Ground truth for site localisation: the 1-based residue whose isomerization
+    # changes fragmentation. Only fragments containing it (b_k, k >= site; y_j,
+    # j >= n - site + 1) are scaled, by exp(+/-site_effect) with a fixed sign each.
+    site: int | None = None
+    site_effect: float = 0.0
     # Relative isotope intensities; None = averagine. A different pattern at the
     # same nominal mass models an isobaric species of another composition.
     isotope_pattern: tuple[float, ...] | None = None
@@ -85,6 +90,13 @@ class Scenario:
     ms2_windows: tuple[tuple[float, float, float, float], ...] = ()
     dia_group_size: int = 2
     fragment_scale: float = 0.2     # fragment intensity per unit of isolated precursor
+    # In-source CID before TIMS ("CID-TIMS"): a share of each species with a sequence
+    # fragments in the source; its b/y ions appear in the MS1 frames with their *own*
+    # 1/K0 (``fragment_mobility``). For a species with a ``site``, fragments containing
+    # the site are shifted by ``site_mobility_shift`` -- the ground truth CID-TIMS tests.
+    in_source_cid: bool = False
+    cid_yield: float = 0.3
+    site_mobility_shift: float = 0.03
     notes: list[str] = field(default_factory=list)
 
     def rt_of(self, frame: int) -> float:
@@ -121,6 +133,22 @@ def _crc(text: str) -> int:
     return zlib.crc32(text.encode())
 
 
+def site_containing(sequence: str, site: int) -> np.ndarray:
+    """Per ``fragment_ladder`` ion (b1..b(n-1), y1..y(n-1)): 1 if it contains residue ``site``."""
+    n = len(sequence)
+    k = np.arange(1, n)
+    return np.concatenate([k >= site, k >= n - site + 1]).astype(float)
+
+
+def fragment_mobility(sp: Species, frag_mz: np.ndarray, site_shift: float) -> np.ndarray:
+    """1/K0 of a species' singly charged in-source fragments (a smooth function of m/z),
+    shifted by ``site_shift`` for fragments containing the species' ``site``."""
+    mob = 0.55 + 0.00045 * np.asarray(frag_mz, dtype=float)
+    if sp.sequence and sp.site:
+        mob = mob + site_shift * site_containing(sp.sequence, sp.site)
+    return mob
+
+
 def fragment_pattern(sp: Species) -> tuple[np.ndarray, np.ndarray]:
     """Deterministic fragment m/z and relative intensities for one species.
 
@@ -140,6 +168,9 @@ def fragment_pattern(sp: Species) -> tuple[np.ndarray, np.ndarray]:
     if sp.msms_variant:
         rel = rel * np.exp(sp.msms_variant *
                            np.random.default_rng(_crc(sp.name + "variant")).normal(0, 1, len(rel)))
+    if sp.sequence and sp.site and sp.site_effect:
+        rel = rel * np.exp(sp.site_effect * site_containing(sp.sequence, sp.site)
+                           * np.random.default_rng(_crc(sp.sequence + "site")).choice([-1, 1], len(rel)))
     return mz, rel / rel.max()
 
 
@@ -227,8 +258,9 @@ class SyntheticFrameSource:
             scans = self._grid[drift * elution * sp.abundance >= s.min_signal]
             weights = np.exp(-0.5 * ((scans - sp.mobility) / sp.mobility_sigma) ** 2)
             pattern = sp.pattern()
+            survive = 1 - s.cid_yield if s.in_source_cid and sp.sequence else 1.0
             for k, rel in enumerate(pattern):
-                inten = sp.abundance * elution * rel * weights
+                inten = sp.abundance * elution * survive * rel * weights
                 keep = inten >= s.min_signal
                 if not keep.any():
                     continue
@@ -238,6 +270,20 @@ class SyntheticFrameSource:
                 mz_parts.append(mz + jitter)
                 int_parts.append(np.round(inten[keep] * rng.uniform(0.85, 1.15, n)))
                 mob_parts.append(scans[keep])
+            if s.in_source_cid and sp.sequence:
+                frag_mz, rel = fragment_pattern(sp)
+                mob = fragment_mobility(sp, frag_mz, s.site_mobility_shift)
+                level = sp.abundance * elution * s.cid_yield
+                drift = np.exp(-0.5 * ((self._grid[None, :] - mob[:, None])
+                                       / sp.mobility_sigma) ** 2)
+                inten = level * rel[:, None] * drift
+                keep = inten >= s.min_signal
+                if keep.any():
+                    fi, si = np.nonzero(keep)
+                    mz = frag_mz[fi]
+                    mz_parts.append(mz + rng.normal(0, s.mz_jitter_ppm * 1e-6 * mz))
+                    int_parts.append(np.round(inten[fi, si] * rng.uniform(0.85, 1.15, len(fi))))
+                    mob_parts.append(self._grid[si])
         if s.noise_points:
             mz_parts.append(rng.uniform(100, 1700, s.noise_points))
             int_parts.append(np.round(rng.exponential(s.noise_level, s.noise_points)) + 1)

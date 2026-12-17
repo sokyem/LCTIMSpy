@@ -16,6 +16,9 @@ CSV_COLUMNS = [
     "data_support", "isotope_cosine", "mono_mz_diff_ppm", "charge_states",
     "a_rt_apex", "a_rt_start", "a_rt_end", "a_mobility", "a_signal", "a_snr", "a_psm_count",
     "b_rt_apex", "b_rt_start", "b_rt_end", "b_mobility", "b_signal", "b_snr", "b_psm_count",
+    "isomerization_family", "n_changed_fragments", "site_mode", "site_confidence",
+    "site_residues", "site_bracket", "ladder", "ladder_source", "cid_verdict",
+    "cid_differing_fragments",
     "flags", "exclusion_reasons",
 ]
 
@@ -51,6 +54,22 @@ def flatten(records: list[dict]) -> pd.DataFrame:
         ch = ev.get("charge_states") or {}
         row["charge_states"] = " ".join(
             f"{s['charge']}+{'(split)' if s['reproduced'] else ''}" for s in ch.get("states", [])) or None
+        row["isomerization_family"] = " | ".join(
+            f"feature {x['feature_id']}: {x['relation']}" for x in r.get("isomerization_family") or []
+        ) or None
+        msms = r.get("msms") or {}
+        row["n_changed_fragments"] = (msms.get("fragment_summary") or {}).get("n_changed")
+        loc = msms.get("localization") or {}
+        row["site_mode"] = loc.get("mode")
+        row["site_confidence"] = loc.get("confidence")
+        row["site_residues"] = ", ".join(loc.get("residues") or []) or None
+        row["site_bracket"] = (loc.get("bracket") or {}).get("label")
+        row["ladder"] = (loc.get("ladder") or {}).get("sequence")
+        row["ladder_source"] = (loc.get("ladder") or {}).get("source")
+        cid = r.get("cid_tims") or {}
+        row["cid_verdict"] = cid.get("verdict")
+        row["cid_differing_fragments"] = " ".join(
+            f"{m:.4f}" for m in cid.get("differing_fragments") or []) or None
         row["flags"] = " | ".join(r.get("flags") or [])
         row["exclusion_reasons"] = " | ".join(r.get("exclusion_reasons") or [])
         rows.append(row)

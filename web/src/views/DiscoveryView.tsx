@@ -9,9 +9,11 @@ import {
   type DiscoveryRun,
   type DiscoveryRunSummary,
   type Job,
+  type LocalizationMode,
 } from "../api/client";
 import { FsBrowser } from "../components/FsBrowser";
 import { Banner, Empty, NumberInput } from "../components/ui";
+import { CID_BADGE, CONFIDENCE_BADGE } from "../lib/localization";
 import { useFetch } from "../lib/useFetch";
 import { useStore } from "../store";
 import { CandidateViewer } from "./CandidateViewer";
@@ -30,6 +32,20 @@ const CATEGORY_BADGE: Record<string, string> = {
 };
 export const SUPPORT_BADGE: Record<string, string> = { strong: "badge-ok", moderate: "badge-info", weak: "badge-warn" };
 const PSM_EXTENSIONS = [".csv", ".tsv", ".txt", ".mzid", ".mztab"];
+const DENOVO_EXTENSIONS = [".csv", ".tsv", ".mztab"];
+const MODE_LABEL: Record<LocalizationMode, string> = {
+  auto: "Auto (isoAsp if an Asn/Asp family is in MS1, else epimer)",
+  isoasp: "isoAsp / Asp (D or N)",
+  epimer: "D-amino-acid epimer (any but G)",
+  any: "Any residue",
+};
+
+interface DenovoPreview {
+  engine: string;
+  total: number;
+  with_scan: number;
+  above_default_score: number;
+}
 
 interface Overrides {
   mass_ppm: number;
@@ -78,7 +94,12 @@ export function DiscoveryView() {
   const [psmPath, setPsmPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<"psm" | "denovo" | null>(null);
+  const [mode, setMode] = useState<LocalizationMode>("auto");
+  const [denovoPath, setDenovoPath] = useState<string | null>(null);
+  const [denovoPreview, setDenovoPreview] = useState<DenovoPreview | null>(null);
+  const [denovoError, setDenovoError] = useState<string | null>(null);
+  const [cidId, setCidId] = useState<string>("");
   const [showSettings, setShowSettings] = useState(false);
   const [o, setO] = useState<Overrides>(DEFAULTS);
   const [opened, setOpened] = useState<number | null>(null);
@@ -102,12 +123,27 @@ export function DiscoveryView() {
     }
   };
 
+  const chooseDenovo = async (paths: string[]) => {
+    setDenovoPath(paths[0]);
+    setDenovoPreview(null);
+    setDenovoError(null);
+    try {
+      setDenovoPreview(await api.post<DenovoPreview>("/discovery/denovo-preview", { path: paths[0] }));
+    } catch (e) {
+      setDenovoError(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+
   const start = async () => {
     try {
-      const overrides: Record<string, number> = {};
+      const overrides: Record<string, number | string> = {};
       for (const [k, v] of Object.entries(o)) if (v != null && v !== DEFAULTS[k as keyof Overrides]) overrides[k] = v as number;
       if (o.mobility_precision_rel != null) overrides.mobility_precision_rel = o.mobility_precision_rel;
-      const job = await api.post<Job>("/discovery/runs", { dataset_id: selected, psm_path: psmPath, overrides });
+      if (mode !== "auto") overrides.localization_mode = mode;
+      const cid = cidId && cidId !== selected ? cidId : null;
+      const job = await api.post<Job>("/discovery/runs", {
+        dataset_id: selected, psm_path: psmPath, denovo_path: denovoPath, cid_dataset_id: cid, overrides,
+      });
       upsertJob(job);
       notify("ok", "Discovery started; it runs in the background");
     } catch (e) {
@@ -161,7 +197,7 @@ export function DiscoveryView() {
               <div className="field" style={{ flex: 1, minWidth: 260 }}>
                 <span>Identifications (optional)</span>
                 <div className="row" style={{ flexWrap: "nowrap" }}>
-                  <button className="btn" onClick={() => setChoosing(true)}>
+                  <button className="btn" onClick={() => setChoosing("psm")}>
                     <FileSearch size={14} aria-hidden /> {psmPath ? "Change PSM file" : "Choose PSM file"}
                   </button>
                   {psmPath && (
@@ -197,6 +233,50 @@ export function DiscoveryView() {
             </div>
           )}
           {previewError && <Banner kind="err" title="Cannot read the PSM file">{previewError}</Banner>}
+          {extracted.length > 0 && (
+            <fieldset className="row" style={{ alignItems: "flex-end", gap: 16, border: 0, padding: 0, margin: 0 }}>
+              <legend className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
+                Isomerized residue: localised from the two species' own fragments, without a database search
+              </legend>
+              <label className="field" style={{ minWidth: 260 }}>
+                <span>Isomer type</span>
+                <select className="select" value={mode} onChange={(e) => setMode(e.target.value as LocalizationMode)}>
+                  {(Object.keys(MODE_LABEL) as LocalizationMode[]).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+                </select>
+              </label>
+              <div className="field" style={{ flex: 1, minWidth: 240 }}>
+                <span>De novo results (optional)</span>
+                <div className="row" style={{ flexWrap: "nowrap" }}>
+                  <button className="btn" onClick={() => setChoosing("denovo")}>
+                    <FileSearch size={14} aria-hidden /> {denovoPath ? "Change de novo file" : "Choose de novo file"}
+                  </button>
+                  {denovoPath && (
+                    <>
+                      <span className="mono faint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={denovoPath}>
+                        {denovoPath}
+                      </span>
+                      <button className="btn btn-ghost btn-icon btn-sm" aria-label="Remove de novo file"
+                              onClick={() => { setDenovoPath(null); setDenovoPreview(null); setDenovoError(null); }}>
+                        <X size={14} />
+                      </button>
+                    </>
+                  )}
+                </div>
+                <small>
+                  PEAKS de novo peptides CSV or Casanovo mzTab. Without one, the ladder is read from the spectra (spectrum graph).
+                  {denovoPreview && ` ${denovoPreview.engine}: ${denovoPreview.total.toLocaleString()} sequences, ${denovoPreview.with_scan.toLocaleString()} with a scan, ${denovoPreview.above_default_score.toLocaleString()} scoring ≥ 0.5.`}
+                </small>
+              </div>
+              <label className="field" style={{ minWidth: 220 }}>
+                <span>CID-TIMS run (optional)</span>
+                <select className="select" value={cidId} onChange={(e) => setCidId(e.target.value)}>
+                  <option value="">None</option>
+                  {extracted.filter((d) => d.id !== selected).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+            </fieldset>
+          )}
+          {denovoError && <Banner kind="err" title="Cannot read the de novo file">{denovoError}</Banner>}
           {showSettings && <Thresholds value={o} onChange={setO} />}
         </div>
       </section>
@@ -231,13 +311,22 @@ export function DiscoveryView() {
 
       {run.error && <Banner kind="err" title="Could not load the run">{run.error.message}</Banner>}
       {run.data && <RunResults run={run.data} opened={opened} onOpen={setOpened} />}
-      {choosing && (
+      {choosing === "psm" && (
         <FsBrowser
           mode="file"
           extensions={PSM_EXTENSIONS}
           title="Choose a PSM export"
-          onClose={() => setChoosing(false)}
+          onClose={() => setChoosing(null)}
           onAdd={choosePsm}
+        />
+      )}
+      {choosing === "denovo" && (
+        <FsBrowser
+          mode="file"
+          extensions={DENOVO_EXTENSIONS}
+          title="Choose a de novo result (PEAKS CSV or Casanovo mzTab)"
+          onClose={() => setChoosing(null)}
+          onAdd={chooseDenovo}
         />
       )}
     </div>
@@ -373,6 +462,8 @@ function RunResults({ run, opened, onOpen }: { run: DiscoveryRun; opened: number
                   <th className="r">Δ mobility</th>
                   <th>MS/MS</th>
                   <th title="Isotope distribution, monoisotopic m/z, other charge states and MS/MS, without identifications">Data support</th>
+                  <th title="Where the isomerized residue most likely sits, from the fragments that change between the species">Site</th>
+                  <th title="In-source CID fragments' own mobility in a CID-TIMS run">CID-TIMS</th>
                   <th className="r">Flags</th>
                 </tr>
               </thead>
@@ -415,6 +506,21 @@ function RunResults({ run, opened, onOpen }: { run: DiscoveryRun; opened: number
                       ) : (
                         "–"
                       )}
+                    </td>
+                    <td style={{ fontSize: 12.5 }}>
+                      {c.site && c.site.confidence !== "not localisable" ? (
+                        <span className="row" style={{ gap: 4, flexWrap: "nowrap" }} title={`${c.site.mode} mode · ladder ${c.site.ladder ?? "–"}`}>
+                          <span className="mono" style={{ whiteSpace: "nowrap" }}>{c.site.label}</span>
+                          <span className={`badge ${CONFIDENCE_BADGE[c.site.confidence]}`}>{c.site.confidence}</span>
+                        </span>
+                      ) : c.site ? (
+                        <span className="faint">not localisable</span>
+                      ) : (
+                        "–"
+                      )}
+                    </td>
+                    <td>
+                      {c.cid_tims ? <span className={`badge ${CID_BADGE[c.cid_tims.verdict]}`} title={c.cid_tims.summary}>{c.cid_tims.verdict}</span> : "–"}
                     </td>
                     <td className="r">
                       {(c.flags.length > 0 || c.exclusion_reasons.length > 0) && (

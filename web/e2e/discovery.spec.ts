@@ -53,7 +53,12 @@ test("untargeted discovery, candidate viewer and hand-off to the project", async
   const viewer = page.locator("section", { has: page.getByRole("heading", { name: /^Candidate \d+$/ }) });
   await expect(viewer.locator(".plot-eic .scatterlayer .trace").first()).toBeAttached();
   await expect(viewer.locator(".heatmaplayer .hm")).toHaveCount(1);
-  await expect(viewer.getByRole("heading", { name: "MS/MS mirror plot" })).toBeVisible();
+  // A/B spectra: the annotated figure when a ladder was read, else the stick mirror.
+  await expect(viewer.getByRole("heading", { name: /^(MS\/MS mirror plot|Annotated MS\/MS)/ })).toBeVisible();
+  // Where the isomerized residue sits, from the species' own fragments (no database search).
+  await expect(viewer.getByRole("heading", { name: "Isomerized residue" })).toBeVisible();
+  await expect(viewer.getByRole("heading", { name: "CID-TIMS confirmation" })).toBeVisible();
+  await expect(viewer.getByRole("combobox", { name: "CID-TIMS dataset" })).toBeVisible();
   await expect(viewer.getByText("RT difference (min)")).toBeVisible();
   await expect(viewer.getByText("LC-MS signal, not molar abundance")).toBeVisible();
   // Evidence from the data alone, without the identifications.
