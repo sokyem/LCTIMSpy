@@ -29,6 +29,10 @@ def mobilograms_from_points(
     """One series per window with signal; windows without any points are omitted."""
     h = config.tolerance.half_width(target)
     hit = points[np.abs(points["mz"].to_numpy() - target) <= h]
+    if config.mobility_range is not None:
+        lo, hi = config.mobility_range
+        mob = hit["mobility"].to_numpy()
+        hit = hit[(mob >= lo) & (mob <= hi)]
     rt = hit["retention_time"].to_numpy()
     out = []
     for i, w in enumerate(windows):

@@ -21,13 +21,20 @@ class ExtractionConfig:
     mobility_bin_width: float = 0.0005
     # Keep only MS1 frames (MsMsType == 0), as the legacy extractor did.
     ms1_only: bool = True
+    # Also extract diaPASEF / prm-PASEF MS2 frames into ms2.parquet, per isolation
+    # window (see core.io.ms2). Left out of to_dict when off, so the cache keys of
+    # extractions made before this option existed stay valid.
+    ms2: bool = False
 
     def __post_init__(self) -> None:
         if not self.mobility_bin_width > 0:
             raise ValueError(f"mobility_bin_width must be > 0, got {self.mobility_bin_width!r}")
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if not self.ms2:
+            del d["ms2"]
+        return d
 
     @classmethod
     def from_dict(cls, data: dict) -> ExtractionConfig:
@@ -95,8 +102,15 @@ class QueryConfig:
     # baseline_correction was toggled. "corrected" preserves the published
     # behaviour; "raw" compares the maximum before baseline subtraction.
     threshold_on: Literal["corrected", "raw"] = "corrected"
+    # Only mobility bins inside this (low, high) 1/K0 range enter mobilograms and
+    # the mean/peak mobility, e.g. to leave out an interfering conformer. None = all.
+    mobility_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
+        if self.mobility_range is not None:
+            lo, hi = self.mobility_range
+            if not hi > lo:
+                raise ValueError(f"mobility_range high must be above low, got {self.mobility_range!r}")
         if self.threshold_on not in ("corrected", "raw"):
             raise ValueError(f"threshold_on must be 'corrected' or 'raw', got {self.threshold_on!r}")
         if self.mobilogram_sigma is not None and not self.mobilogram_sigma > 0:

@@ -12,12 +12,7 @@ from __future__ import annotations
 import numpy as np
 from pyteomics import mass
 
-PROTON = 1.007276466812
-WATER = mass.calculate_mass(formula="H2O")
-
-
-class UnknownModification(ValueError):
-    """A modification or residue without a defined mass: fragments cannot be computed."""
+from ..core.chem import PROTON, WATER, UnknownModification  # noqa: F401  (re-exported)
 
 
 def _deltas(peptide: str, mods: str) -> np.ndarray:

@@ -352,6 +352,92 @@ def test_mobility_difference_and_compare(extracted):
     assert r.status_code == 422
 
 
+def test_workspace_manual_edits(extracted):
+    """The workspace's hand edits: exclusions, mobility range, offsets, smoothing, map."""
+    c, ids = extracted
+    # A hand-excluded measurement leaves the statistics but stays listed with its reason.
+    ex = body(ids, windows=windows(), exclude=[{"dataset_id": ids[0], "target_mz": TARGETS[0]}])
+    diff = c.post("/api/analysis/mobility-difference", json=ex).json()
+    assert len(diff["differences"]) == 5
+    assert diff["excluded"] == [{"sample_id": ids[0], "sample_name": "rep0", "target_mz": TARGETS[0],
+                                 "label": "y1", "reason": "excluded manually"}]
+    assert not any(r["included"] for r in diff["per_window"]
+                   if r["sample_id"] == ids[0] and r["target_mz"] == TARGETS[0])
+    cmp = c.post("/api/analysis/compare", json=ex | {"include_figure": False,
+                                                     "stats": {"min_samples": 2}}).json()
+    assert {p["n_a"] for p in cmp["pairs"]} | {p["n_b"] for p in cmp["pairs"]} == {2, 3}
+
+    # A mobility range keeps only bins inside it, in mobilograms and in the means.
+    full = c.post("/api/signals/mobilograms", json=body(ids[:1], windows=windows())).json()
+    lo = min(min(s["x"]) for s in full["series"])
+    cut = {"mobility_range": [lo + 0.01, 2.0]}
+    part = c.post("/api/signals/mobilograms",
+                  json=body(ids[:1], windows=windows(), query=cut)).json()
+    assert all(min(s["x"]) >= lo + 0.01 for s in part["series"])
+    bad = c.post("/api/signals/mobilograms",
+                 json=body(ids[:1], windows=windows(), query={"mobility_range": [1.0, 0.9]}))
+    assert bad.status_code == 422
+
+    # Per-sample RT offsets move that sample's windows for the mobilograms too.
+    moved = c.post("/api/signals/mobilograms",
+                   json=body(ids[:1], windows=windows(), rt_offsets={ids[0]: 5.0})).json()
+    assert moved["series"] == []
+    shifted = [s for s in c.post("/api/signals/mobilograms", json=body(
+        ids[:1], windows=windows(), rt_offsets={ids[0]: 0.01})).json()["series"]]
+    assert shifted and shifted[0]["rt_start"] == pytest.approx(WINDOWS[0][0] + 0.01)
+
+    # Smoothing changes the chromatogram but keeps its axis.
+    raw = c.post("/api/signals/chromatograms", json=body(ids[:1])).json()["series"][0]
+    sm = c.post("/api/signals/chromatograms",
+                json=body(ids[:1], smoothing={"method": "gaussian", "sigma": 3})).json()["series"][0]
+    assert sm["x"] == raw["x"] and sm["y"] != raw["y"]
+
+    m = c.post("/api/signals/rt-mobility-map", json={
+        "dataset_id": ids[0], "targets": [{"mz": TARGETS[0]}], "rt_bins": 50,
+        "mobility_bins": 30}).json()
+    assert 2 <= len(m["rt"]) <= 50 and 2 <= len(m["mobility"]) <= 30
+    assert len(m["z"]) == len(m["mobility"]) and len(m["z"][0]) == len(m["rt"])
+    assert sum(map(sum, m["z"])) > 0
+    # Bins are capped at the number of distinct scans, so none sits between scans.
+    fine = c.post("/api/signals/rt-mobility-map", json={
+        "dataset_id": ids[0], "targets": [{"mz": TARGETS[0]}], "rt_bins": 1000}).json()
+    assert len(fine["rt"]) < 1000
+
+
+def test_spectrum_and_mz_mobility_maps(extracted):
+    """The 4D view: per-window MS1 spectra and m/z x mobility maps of one sample."""
+    c, ids = extracted
+    wins = windows()
+    sp = c.post("/api/signals/spectrum", json={"dataset_id": ids[0], "rt_ranges": wins}).json()
+    assert [s["rt_start"] for s in sp["spectra"]] == [w["start"] for w in wins]
+    for s in sp["spectra"]:
+        assert s["n_frames"] > 0 and len(s["mz"]) == len(s["intensity"])
+        top = s["mz"][max(range(len(s["intensity"])), key=s["intensity"].__getitem__)]
+        assert min(abs(top - t) for t in TARGETS) < 0.05        # the targets dominate
+    narrow = c.post("/api/signals/spectrum", json={
+        "dataset_id": ids[0], "rt_ranges": wins[:1], "mz_range": [TARGETS[0] - 1, TARGETS[0] + 1]}).json()
+    assert all(TARGETS[0] - 1 <= x <= TARGETS[0] + 1 for x in narrow["spectra"][0]["mz"])
+
+    maps = c.post("/api/signals/mz-mobility-map", json={
+        "dataset_id": ids[0], "rt_ranges": wins, "mz_bins": 60, "mobility_bins": 40}).json()["maps"]
+    assert len(maps) == 2
+    assert maps[0]["mz"] == maps[1]["mz"] and maps[0]["mobility"] == maps[1]["mobility"]
+    assert len(maps[0]["z"][0]) == 60 and sum(map(sum, maps[0]["z"])) > 0
+    # Around a target ion, the two isomer windows sit at different 1/K0 (~0.038 apart).
+    ion = c.post("/api/signals/mz-mobility-map", json={
+        "dataset_id": ids[0], "rt_ranges": wins, "mz_range": [TARGETS[0] - 0.05, TARGETS[0] + 0.05],
+        "mobility_bins": 200}).json()["maps"]
+
+    def peak_mob(m):
+        w = [sum(r) for r in m["z"]]
+        return m["mobility"][w.index(max(w))]
+    assert peak_mob(ion[1]) - peak_mob(ion[0]) == pytest.approx(0.0375, abs=0.006)
+
+    bad = c.post("/api/signals/spectrum", json={"dataset_id": ids[0], "rt_ranges": wins,
+                                                 "mz_range": [600, 500]})
+    assert bad.status_code == 422
+
+
 def test_export_downloads(extracted):
     c, ids = extracted
     req = body(ids, windows=windows())
@@ -458,12 +544,18 @@ def test_orphaned_worker_cancels_itself(tmp_path):
 
 
 def test_built_frontend_is_served(tmp_path):
-    from LCTIMSpy.server.app import STATIC_DIR
+    from LCTIMSpy.server.app import STATIC_DIR, _build_id
 
     if not (STATIC_DIR / "index.html").is_file():
         pytest.skip("web UI not built (cd web && npm run build)")
     with TestClient(create_app(make_settings(tmp_path)), headers=AUTH) as c:
         page = c.get("/")
         assert page.status_code == 200 and "<div id=\"root\">" in page.text
+        # Each build lands on its own URL, so no page cached by an older build is reused.
+        r = c.get(f"/?token={TOKEN}", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].endswith("/?v=" + _build_id())
+        # index.html names the current bundle, so it must never be served stale.
+        assert page.headers["cache-control"] == "no-cache"
         asset = next((STATIC_DIR / "assets").glob("*.js")).name
-        assert c.get(f"/assets/{asset}").status_code == 200
+        r = c.get(f"/assets/{asset}")
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"]

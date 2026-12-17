@@ -3,7 +3,7 @@ import path from "node:path";
 
 // Runs the built UI (LCTIMSpy/server/static) against the demo server with
 // synthetic extracted data. Uses the installed Edge, so no browser download.
-const PORT = 8799;
+const PORT = Number(process.env.PW_PORT ?? 8799);
 const venv = process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python";
 // Absolute and quoted: on Windows the command runs through cmd.exe.
 const python = process.env.LCTIMS_PYTHON ?? path.resolve(process.cwd(), "..", venv);

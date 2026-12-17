@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { useDoc } from "../doc/docStore";
 import { useStore } from "../store";
 import { api, type Dataset, type Job } from "./client";
 
@@ -26,6 +27,7 @@ export function useServerState(): void {
         st.setDatasets(datasets);
         st.setJobs(jobs);
         if (caps) st.setCaps(caps);
+        void useDoc.getState().load();
         // Forget selections of datasets the server no longer knows.
         for (const id of st.selected) if (!datasets.some((d) => d.id === id)) st.toggleSelected(id, false);
       } catch (e) {
@@ -54,6 +56,8 @@ export function useServerState(): void {
       if (state === "done") st.notify("ok", "Discovery run finished");
       else if (state === "failed") st.notify("err", "Discovery run failed; see the job bar for details");
     });
+    for (const type of ["project", "project_opened", "project_closed", "project_saved", "project_results"])
+      on(type, (d) => useDoc.getState().onEvent(type, (d ?? {}) as { rev?: number }));
     source.onerror = () => {
       hadError = true;
     };

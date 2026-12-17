@@ -22,3 +22,8 @@ export function freeSlot(taken: (number | null | undefined)[]): number | null {
 }
 
 export const windowName = (i: number) => `W${i + 1}`;
+
+// Sequential (one hue, light -> dark on light surfaces; reversed on dark) for
+// intensity maps. Zero is transparent so the panel shows through empty cells.
+export const SEQ_LIGHT: [number, string][] = [[0, "rgba(0,0,0,0)"], [1e-9, "#cce3fd"], [0.35, "#6aabf1"], [0.7, "#2370cd"], [1, "#0e3d7e"]];
+export const SEQ_DARK: [number, string][] = [[0, "rgba(0,0,0,0)"], [1e-9, "#0e3d7e"], [0.35, "#1b64be"], [0.7, "#519ced"], [1, "#cce3fd"]];

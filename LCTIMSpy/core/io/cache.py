@@ -5,6 +5,7 @@ Layout::
     <root>/<key>/meta.json          # authoritative: config, DatasetMeta, stats
     <root>/<key>/data.parquet       # mz-sorted, ZSTD, row-group statistics on
     <root>/<key>/frame_index.json   # frame -> retention_time, polarity
+    <root>/<key>/ms2*.parquet       # diaPASEF / prm-PASEF windows (ExtractionConfig.ms2)
     <root>/<key>/last_used          # touched on every read; mtime drives LRU
 
 The key hashes the source's identity (real path plus size/mtime of
@@ -49,6 +50,9 @@ META_FILE = "meta.json"
 FRAMES_FILE = "frame_index.json"
 PRECURSORS_FILE = "precursors.parquet"
 MSMS_FILE = "msms.parquet"
+MS2_FILE = "ms2.parquet"                 # window, mz, intensity, mobility, frame
+MS2_WINDOWS_FILE = "ms2_windows.parquet"
+MS2_FRAMES_FILE = "ms2_frames.parquet"   # frame, window, retention_time
 LAST_USED_FILE = "last_used"
 HEARTBEAT_FILE = "heartbeat"
 TMP_MARK = ".tmp-"
@@ -307,7 +311,39 @@ class Cache:
             table = pq.read_table(entry.data_path, columns=cols, filters=filters)
         except OSError as exc:
             raise CacheError(f"Cannot read cache entry {entry.key}: {exc}") from exc
-        df = table.to_pandas()
+        return self._decode(entry, table.to_pandas(), with_retention_time)
+
+    def load_rt_window(
+        self,
+        entry: CacheEntry,
+        rt_start: float,
+        rt_end: float,
+        mz_range: tuple[float, float] | None = None,
+        columns: Iterable[str] = ("mz", "intensity", "mobility", "frame"),
+    ) -> pd.DataFrame:
+        """Every point of the frames whose retention time is in [rt_start, rt_end].
+
+        For spectra and m/z x mobility maps. The file is sorted by m/z, not by
+        frame, so only an ``mz_range`` narrows the row groups read; without one
+        the frame filter runs over the whole file (in Arrow, column-pruned).
+        """
+        import pyarrow.parquet as pq
+
+        frames, rts, _ = _frame_index(str(entry.path / FRAMES_FILE))
+        wanted = frames[(rts >= rt_start) & (rts <= rt_end)]
+        cols = list(dict.fromkeys([*columns, "frame"]))
+        if not len(wanted):
+            return self._decode(entry, pd.DataFrame({c: [] for c in cols}), True)
+        clause = [("frame", "in", [int(f) for f in wanted])]
+        if mz_range is not None:
+            clause += [("mz", ">=", float(mz_range[0])), ("mz", "<=", float(mz_range[1]))]
+        try:
+            table = pq.read_table(entry.data_path, columns=cols, filters=[clause])
+        except OSError as exc:
+            raise CacheError(f"Cannot read cache entry {entry.key}: {exc}") from exc
+        return self._decode(entry, table.to_pandas(), True)
+
+    def _decode(self, entry: CacheEntry, df: pd.DataFrame, with_retention_time: bool) -> pd.DataFrame:
         # Stored narrow to halve the file; widened here so every query computes
         # in float64, as the legacy in-memory extractor did. Mobility is snapped
         # back to the exact float64 bin centres the extractor rounded to.
@@ -324,7 +360,7 @@ class Cache:
             frames, rts, _ = _frame_index(str(entry.path / FRAMES_FILE))
             lookup = np.full(int(frames.max()) + 1, np.nan)
             lookup[frames] = rts
-            df["retention_time"] = lookup[df["frame"].to_numpy()]
+            df["retention_time"] = lookup[df["frame"].to_numpy(np.int64)]
         return df
 
 
@@ -348,6 +384,60 @@ class Cache:
         df = pq.read_table(path, filters=[("precursor_id", "in", ids)]).to_pandas()
         return {int(pid): (g["mz"].to_numpy(np.float64), g["intensity"].to_numpy(np.float64))
                 for pid, g in df.groupby("precursor_id", sort=False)}
+
+
+    # ---- diaPASEF / prm-PASEF MS2 (core.io.ms2) ---------------------------------------
+
+    @staticmethod
+    def has_ms2(entry: CacheEntry) -> bool:
+        return (entry.path / MS2_FILE).is_file() and (entry.path / MS2_WINDOWS_FILE).is_file()
+
+    def load_ms2_windows(self, entry: CacheEntry) -> pd.DataFrame:
+        """One row per isolation window (empty without MS2 extraction)."""
+        return _read_small(str(entry.path / MS2_WINDOWS_FILE))
+
+    def load_ms2_frames(self, entry: CacheEntry) -> pd.DataFrame:
+        """(frame, window, retention_time): the frames that acquired each window."""
+        return _read_small(str(entry.path / MS2_FRAMES_FILE))
+
+    def load_ms2(self, entry: CacheEntry, window: int, ranges: Iterable[tuple[float, float]],
+                 columns: Iterable[str] = ("mz", "intensity", "mobility", "frame")) -> pd.DataFrame:
+        """Points of one window whose m/z falls in any of ``ranges``, by pushdown
+        (the file is sorted by window, then m/z). Mobility is snapped to bin centres."""
+        import pyarrow.parquet as pq
+
+        merged = _merge_ranges(ranges)
+        cols = list(columns)
+        path = entry.path / MS2_FILE
+        if not merged or not path.is_file():
+            return pd.DataFrame({c: [] for c in cols})
+        filters = [[("window", "=", int(window)), ("mz", ">=", lo), ("mz", "<=", hi)]
+                   for lo, hi in merged]
+        try:
+            df = pq.read_table(path, columns=cols, filters=filters).to_pandas()
+        except OSError as exc:
+            raise CacheError(f"Cannot read cache entry {entry.key}: {exc}") from exc
+        for c in ("mz", "intensity", "mobility"):
+            if c in df:
+                df[c] = df[c].astype(np.float64)
+        if "mobility" in df:
+            width = entry.config.mobility_bin_width
+            df["mobility"] = np.round(df["mobility"].to_numpy() / width) * width
+        return df
+
+
+def _read_small(path: str) -> pd.DataFrame:
+    if not Path(path).is_file():
+        return pd.DataFrame()
+    st = Path(path).stat()
+    return _read_small_cached(path, st.st_mtime_ns, st.st_size).copy()
+
+
+@lru_cache(maxsize=32)
+def _read_small_cached(path: str, mtime_ns: int, size: int) -> pd.DataFrame:
+    import pyarrow.parquet as pq
+
+    return pq.read_table(path).to_pandas()
 
 
 def _merge_ranges(ranges: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:

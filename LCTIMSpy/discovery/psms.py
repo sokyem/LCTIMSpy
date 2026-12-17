@@ -36,9 +36,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..core.chem import PROTON  # noqa: F401  (re-exported for discovery modules)
 from ..core.errors import LCTIMSError
-
-PROTON = 1.007276466812
 
 PSM_COLUMNS = [
     "engine", "run", "spectrum_ref", "peptide", "modified_peptide", "mods", "mod_key", "charge",

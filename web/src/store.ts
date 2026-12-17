@@ -4,8 +4,52 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import type { Capabilities, Dataset, Job, Query, Stats } from "./api/client";
 import { freeSlot, MAX_WINDOWS } from "./lib/palette";
 import type { RtWindow } from "./lib/relayout";
+import { type ExcludeKey, toggleKey } from "./lib/workspace";
 
-export type View = "datasets" | "targets" | "windows" | "results" | "settings" | "discovery";
+export type View = "document" | "datasets" | "settings" | "discovery";
+export type SmoothMethod = "none" | "savgol" | "gaussian";
+
+/** How the workspace draws things. Display only: never changes a number in the results. */
+export interface Display {
+  smoothing: { method: SmoothMethod; points: number; sigma: number };
+  normEic: boolean;
+  normMob: boolean;
+  /** Dragging a band moves the shared window (true) or only that sample's RT offset (false). */
+  linkWindows: boolean;
+  /** Target shown in the RT x mobility map; null sums every plotted target. */
+  mapTarget: number | null;
+  /** Spectra and m/z x mobility maps: of the RT windows, or around the RT cursor. */
+  specSource: "windows" | "cursor";
+  /** RT cursor (set by clicking a chromatogram), in aligned minutes: add a sample's offset for its own RT. */
+  cursor: number | null;
+  /** Half-width of the RT slice around the cursor (min). */
+  cursorHalf: number;
+  /** Visible m/z range shared by the spectrum and the m/z x mobility maps; null = everything. */
+  mzView: [number, number] | null;
+  /** Spectrum layout for two windows: mirrored (W1 up, W2 down) or stacked rows. */
+  specLayout: "mirror" | "stacked";
+  specRelative: boolean;
+  /** Spectra and maps only from the 1/K0 range set for the statistics. */
+  specUseRange: boolean;
+  /** Mobilogram rows: one per sample, or one per target (all replicates' isomer curves overlaid). */
+  mobFacet: "samples" | "targets";
+}
+
+export const DEFAULT_DISPLAY: Display = {
+  smoothing: { method: "none", points: 7, sigma: 1.5 },
+  normEic: false,
+  normMob: true,
+  linkWindows: true,
+  mapTarget: null,
+  specSource: "windows",
+  cursor: null,
+  cursorHalf: 0.05,
+  mzView: null,
+  specLayout: "mirror",
+  specRelative: true,
+  specUseRange: false,
+  mobFacet: "samples",
+};
 export type Theme = "system" | "light" | "dark";
 
 export interface Target {
@@ -26,6 +70,8 @@ export interface Session {
   query: Required<Query>;
   stats: Required<Stats>;
   peptide: { sequence: string; charges: number[] };
+  /** (sample, target) measurements left out of the statistics by hand. */
+  excluded?: ExcludeKey[];
 }
 
 export const DEFAULT_QUERY: Required<Query> = {
@@ -34,6 +80,7 @@ export const DEFAULT_QUERY: Required<Query> = {
   baseline_correction: true,
   intensity_threshold: 100,
   threshold_on: "corrected",
+  mobility_range: null,
 };
 
 export const DEFAULT_STATS: Required<Stats> = {
@@ -54,9 +101,12 @@ const emptySession = (): Session => ({
   query: DEFAULT_QUERY,
   stats: DEFAULT_STATS,
   peptide: { sequence: "", charges: [1, 2] },
+  excluded: [],
 });
 
 interface State extends Session {
+  excluded: ExcludeKey[];
+  display: Display;
   view: View;
   theme: Theme;
   armed: number | null;
@@ -67,6 +117,9 @@ interface State extends Session {
   toast: { kind: "ok" | "err"; text: string } | null;
   discoveryVersion: number;
   discoveryRun: string | null;
+  /** An m/z picked on a spectrum or map, offered as a new target. Not persisted. */
+  picked: { mz: number; from: string } | null;
+  setPicked: (p: { mz: number; from: string } | null) => void;
 
   setView: (v: View) => void;
   setTheme: (t: Theme) => void;
@@ -95,12 +148,12 @@ interface State extends Session {
   setQuery: (q: Partial<Required<Query>>) => void;
   setStats: (s: Partial<Required<Stats>>) => void;
   setPeptide: (p: Partial<Session["peptide"]>) => void;
+  toggleExcluded: (k: ExcludeKey) => void;
+  clearExcluded: () => void;
+  setDisplay: (d: Partial<Display>) => void;
   loadSession: (s: Session) => void;
   bumpDiscovery: (runId?: string | null) => void;
   setDiscoveryRun: (runId: string | null) => void;
-  /** Hand a discovery candidate to the CID-TIMS localization workflow. */
-  handoffToLocalization: (targets: { mz: number; label: string | null }[], windows: RtWindow[],
-                          peptide: string, charges: number[]) => string | null;
 }
 
 const LIMIT_MSG = "At most 8 targets can be plotted at once (one colour each). Disable one first.";
@@ -134,8 +187,10 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       ...emptySession(),
+      excluded: [],
       view: "datasets",
       theme: "system",
+      display: DEFAULT_DISPLAY,
       armed: 0,
       datasets: {},
       jobs: {},
@@ -143,6 +198,8 @@ export const useStore = create<State>()(
       toast: null,
       discoveryVersion: 0,
       discoveryRun: null,
+      picked: null,
+      setPicked: (picked) => set({ picked }),
 
       setView: (view) => set({ view }),
       setTheme: (theme) => set({ theme }),
@@ -236,28 +293,42 @@ export const useStore = create<State>()(
       setQuery: (q) => set((s) => ({ query: { ...s.query, ...q } })),
       setStats: (st) => set((s) => ({ stats: { ...s.stats, ...st } })),
       setPeptide: (p) => set((s) => ({ peptide: { ...s.peptide, ...p } })),
+      toggleExcluded: (k) => set((s) => ({ excluded: toggleKey(s.excluded, k) })),
+      clearExcluded: () => set({ excluded: [] }),
+      setDisplay: (d) => set((s) => ({ display: { ...s.display, ...d } })),
       bumpDiscovery: (runId) =>
         set((s) => ({ discoveryVersion: s.discoveryVersion + 1, discoveryRun: runId ?? s.discoveryRun })),
       setDiscoveryRun: (discoveryRun) => set({ discoveryRun }),
-      handoffToLocalization: (targets, windows, peptide, charges) => {
-        set({ targets: [], windows: windows.slice(0, MAX_WINDOWS), armed: null,
-              peptide: { sequence: peptide, charges } });
-        const warning = get().addTargets(targets);
-        set({ view: "targets" });
-        return warning;
-      },
       loadSession: (session) =>
         set({
           ...emptySession(),
           ...session,
           query: { ...DEFAULT_QUERY, ...session.query },
           stats: { ...DEFAULT_STATS, ...session.stats },
+          excluded: session.excluded ?? [],
           armed: null,
         }),
     }),
     {
       name: "lctimspy-session",
       storage: createJSONStorage(() => safeStorage),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Omit<Partial<State>, "view"> & { view?: string };
+        // The step-by-step pages (targets, RT windows, workspace) became the project view.
+        const view = ["windows", "results", "targets", "workspace"].includes(p.view ?? "") ? "document" : p.view;
+        return {
+          ...current,
+          ...p,
+          view: (view as View | undefined) ?? current.view,
+          query: { ...DEFAULT_QUERY, ...p.query },
+          stats: { ...DEFAULT_STATS, ...p.stats },
+          display: { ...DEFAULT_DISPLAY, ...p.display },
+          excluded: p.excluded ?? [],
+          // Arm W1 for drawing only when there are no windows yet; otherwise a
+          // stray drag on a chromatogram would silently replace W1.
+          armed: p.windows?.length ? null : 0,
+        };
+      },
       partialize: (s) => ({
         version: s.version,
         selected: s.selected,
@@ -268,6 +339,8 @@ export const useStore = create<State>()(
         query: s.query,
         stats: s.stats,
         peptide: s.peptide,
+        excluded: s.excluded,
+        display: s.display,
         view: s.view,
         theme: s.theme,
         discoveryRun: s.discoveryRun,
@@ -289,6 +362,7 @@ export function currentSession(): Session {
     query: s.query,
     stats: s.stats,
     peptide: s.peptide,
+    excluded: s.excluded,
   };
 }
 

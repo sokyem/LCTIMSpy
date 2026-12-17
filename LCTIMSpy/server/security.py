@@ -77,10 +77,14 @@ class SecurityMiddleware:
     """Pure ASGI middleware: unlike BaseHTTPMiddleware it never buffers or wraps
     the response, which matters for the long-lived SSE stream."""
 
-    def __init__(self, app, token: str | None, allowed_hosts: tuple[str, ...]):
+    def __init__(self, app, token: str | None, allowed_hosts: tuple[str, ...],
+                 build_id: str | None = None):
         self.app = app
         self.token = token
         self.allowed_hosts = set(allowed_hosts)
+        # Added to the landing URL so each UI build has its own cache key: a page
+        # cached by an older build (before index.html was sent no-cache) is never reused.
+        self.build_id = build_id
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -112,8 +116,10 @@ class SecurityMiddleware:
         # Opening the printed URL: set the cookie and drop the token from the URL.
         # Checked on its own so a stale cookie from an earlier run is replaced.
         if not is_api and self._matches(request.query_params.get("token")):
-            response = RedirectResponse(str(request.url.remove_query_params("token")),
-                                        status_code=303)
+            url = request.url.remove_query_params("token")
+            if self.build_id:
+                url = url.include_query_params(v=self.build_id)
+            response = RedirectResponse(str(url), status_code=303)
             response.set_cookie(cookie_name(request), self.token, httponly=True,
                                 samesite="strict")
             return response

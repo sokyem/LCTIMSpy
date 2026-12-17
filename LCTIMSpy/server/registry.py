@@ -133,10 +133,13 @@ class DatasetRegistry:
     # ---- cache status -------------------------------------------------------
 
     def cache_entry(self, ds: Dataset, config: ExtractionConfig | None = None) -> CacheEntry | None:
-        """The valid cache entry for this dataset, if it has been extracted."""
-        config = config or ExtractionConfig()
+        """The valid cache entry for this dataset, if it has been extracted (by default
+        the one with MS2 windows when the run has diaPASEF / prm-PASEF frames)."""
+        from ..core.io.extract import find_entry
+
         try:
-            return self.cache.lookup(validate_source(ds.source), config)
+            source = validate_source(ds.source)
+            return self.cache.lookup(source, config) if config else find_entry(self.cache, source)
         except Exception:
             return None
 
@@ -148,6 +151,10 @@ class DatasetRegistry:
             "available": Path(ds.source).exists(), "meta": ds.meta.to_dict(),
             "cache": ({"status": "cached", "key": entry.key, "rows": entry.rows,
                        "bytes": entry.bytes, "created": entry.created,
-                       "frames_failed": entry.stats.get("frames_failed", 0)}
+                       "frames_failed": entry.stats.get("frames_failed", 0),
+                       # diaPASEF / prm-PASEF windows extracted with it (0: none)
+                       "ms2_windows": (entry.stats.get("ms2") or {}).get("windows", 0)
+                       if self.cache.has_ms2(entry) else 0,
+                       "ms2_kinds": (entry.stats.get("ms2") or {}).get("kinds", [])}
                       if entry else {"status": "missing"}),
         }

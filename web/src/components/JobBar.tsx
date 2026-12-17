@@ -14,8 +14,15 @@ function stageLabel(job: Job): string {
   if (p?.stage === "finalize") return "Sorting by m/z";
   if (p?.stage === "copy") return "Copying";
   if (p?.stage === "cached") return "Already cached";
-  return job.kind === "copy-local" ? "Copying" : "Extracting";
+  return KIND_STAGE[job.kind] ?? "Extracting";
 }
+
+const KIND_STAGE: Record<string, string> = { "copy-local": "Copying", integrate: "Integrating", discover: "Discovering" };
+const KIND_NAME: Record<string, string> = {
+  "copy-local": "Copy to local disk",
+  integrate: "Peak picking and integration",
+  discover: "Isomer discovery",
+};
 
 export function JobBar() {
   const jobs = useStore((s) => s.jobs);
@@ -58,7 +65,8 @@ export function JobBar() {
       {open && (
         <div className="jobs-list">
           {shown.map((job) => {
-            const name = (job.dataset_id && datasets[job.dataset_id]?.name) || job.dataset_id || job.kind;
+            const name = (job.dataset_id && datasets[job.dataset_id]?.name) || job.dataset_id ||
+              (job.kind === "integrate" ? "Project" : job.kind);
             const detail = details[job.id];
             return (
               <div className="job" key={job.id}>
@@ -66,7 +74,7 @@ export function JobBar() {
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{name}</div>
                   <div className="faint" style={{ fontSize: 12 }}>
-                    {job.kind === "copy-local" ? "Copy to local disk" : "Extraction"} · {stateText(job)}
+                    {KIND_NAME[job.kind] ?? "Extraction"} · {stateText(job)}
                   </div>
                 </div>
                 {ACTIVE.has(job.state) ? <JobProgress job={job} /> : <span className="faint">{resultText(job)}</span>}
@@ -134,8 +142,10 @@ function stateText(job: Job): string {
 }
 
 function resultText(job: Job): string {
-  const r = job.result as { rows?: number; bytes?: number; skipped?: boolean } | null;
+  const r = job.result as { rows?: number; bytes?: number; skipped?: boolean; integrated?: number; merged?: number } | null;
   if (job.state !== "done" || !r) return "";
+  if (job.kind === "integrate") return `${(r.merged ?? r.integrated ?? 0).toLocaleString()} peak sets integrated`;
+  if (job.kind === "discover") return "Finished";
   if (job.kind === "copy-local") return r.skipped ? "Local copy already up to date" : `Copied ${fmtBytes(r.bytes)}`;
   return `${(r.rows ?? 0).toLocaleString()} points · ${fmtBytes(r.bytes)}`;
 }

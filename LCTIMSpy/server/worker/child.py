@@ -7,6 +7,8 @@ heavy import.
 Spec kinds:
     {"kind": "extract", "path", "cache_dir", "config", "force"}
     {"kind": "copy", "src", "dest_root"}
+    {"kind": "discover", "cache_dir", "cache_key", "out_dir", ...}
+    {"kind": "integrate", "cache_dir", "payload", "out"}  (payload: a JSON file, see run_integrate)
 Every spec may carry "cancel_file" and "parent_pid" (see watch_for_cancel).
 """
 
@@ -200,7 +202,37 @@ def run_discover(spec: dict, token) -> dict:
     return {"run_id": out_dir.name, "counts": meta["counts"], "notes": meta["notes"]}
 
 
-RUNNERS = {"extract": run_extract, "copy": run_copy, "discover": run_discover}
+def run_integrate(spec: dict, token) -> dict:
+    """Auto-pick and/or integrate a project's peak sets (cache only: no SDK needed).
+
+    The payload file holds ``{"project": <document>, "keys": [...],
+    "entries": {dataset_id: cache key}, "pick": bool}``: a project can be far
+    larger than a command line. The result (``QuantRun.to_dict()``) is written
+    to ``out``; the server merges whatever still matches the document.
+    """
+    from ...core.io.cache import Cache
+    from ...core.progress import StageTimer
+    from ...core.project.model import from_dict
+    from ...core.quant.run import quantify
+
+    payload = json.loads(Path(spec["payload"]).read_text(encoding="utf-8"))
+    cache = Cache(spec.get("cache_dir"))
+    keys = payload["entries"]
+    entries = {ds: cache.get(k, touch=False) for ds, k in keys.items()}
+    project = from_dict(payload["project"])
+    timer = StageTimer("integrate", len(payload["keys"]), ThrottledReporter())
+    run = quantify(project, payload["keys"], cache, entries.get, pick=bool(payload.get("pick")),
+                   cancel=token, progress=lambda done, total, key: timer.update(done, key))
+    out = Path(spec["out"])
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(json.dumps(run.to_dict()), encoding="utf-8")
+    os.replace(tmp, out)
+    return {"out": str(out), "picked": len(run.picked), "integrated": len(run.results),
+            "skipped": len(run.skipped)}
+
+
+RUNNERS = {"extract": run_extract, "copy": run_copy, "discover": run_discover,
+           "integrate": run_integrate}
 
 
 def main(argv: list[str] | None = None) -> int:
