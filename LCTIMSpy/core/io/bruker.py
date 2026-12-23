@@ -104,15 +104,53 @@ class FrameSource(Protocol):
 class BrukerFrameSource:
     def __init__(self, tdf_data):
         self._tdf = tdf_data
-        from pyTDFSDK.tims import extract_3d_tdf_spectrum
-
-        self._extract = extract_3d_tdf_spectrum
+        # Reused across frames; grown when a frame needs more.
+        self._buf = np.empty(1 << 20, dtype=np.uint32)
 
     def read_frame(self, frame_id: int, num_scans: int) -> Spectrum | None:
-        mz, intensity, mobility = self._extract(self._tdf, int(frame_id), 0, int(num_scans))
-        if mz is None or len(mz) == 0:
+        """All scans of a frame, sorted by (m/z, intensity, 1/K0).
+
+        Replaces pyTDFSDK's ``extract_3d_tdf_spectrum``, which makes two SDK
+        calls per scan, re-reads every frame after growing a 128-entry buffer,
+        and sorts rows with ``np.unique``; on a network drive the re-read alone
+        doubles the I/O. Output is identical.
+        """
+        from ctypes import POINTER, c_double, c_uint32
+
+        from pyTDFSDK.error import throw_last_timsdata_error
+
+        api, handle = self._tdf.api, self._tdf.handle
+        frame_id, num_scans = int(frame_id), int(num_scans)
+        while True:
+            need = api.tims_read_scans_v2(handle, frame_id, 0, num_scans,
+                                          self._buf.ctypes.data_as(POINTER(c_uint32)),
+                                          self._buf.nbytes)
+            if need == 0:
+                throw_last_timsdata_error(api)
+            if need <= self._buf.nbytes:
+                break
+            self._buf = np.empty(need // 4 + 1, dtype=np.uint32)
+
+        # Layout: num_scans peak counts, then per scan its indices, then its intensities.
+        counts = self._buf[:num_scans].astype(np.int64)
+        total = int(counts.sum())
+        if total == 0:
             return None
-        return mz, intensity, mobility
+        before = np.cumsum(counts) - counts
+        block = num_scans + 2 * before
+        pos = np.repeat(block - before, counts) + np.arange(total)
+        indices = self._buf[pos].astype(np.float64)
+        intensity = self._buf[pos + np.repeat(counts, counts)]
+
+        mz = np.empty(total, dtype=np.float64)
+        if api.tims_index_to_mz(handle, frame_id, indices.ctypes.data_as(POINTER(c_double)),
+                                mz.ctypes.data_as(POINTER(c_double)), total) == 0:
+            throw_last_timsdata_error(api)
+        scan_mobility = self.scan_to_mobility(frame_id, np.arange(num_scans, dtype=np.float64))
+        mobility = np.repeat(scan_mobility, counts)
+
+        order = np.lexsort((mobility, intensity, mz))
+        return mz[order], intensity[order], mobility[order]
 
     def scan_to_mobility(self, frame_id: int, scans: np.ndarray) -> np.ndarray:
         """TIMS scan numbers -> 1/K0 (V·s/cm²), with this dataset's calibration."""
@@ -126,11 +164,30 @@ class BrukerFrameSource:
 
     def read_pasef_msms(self, precursor_ids: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]:
         """Bruker-centroided MS/MS spectrum per PASEF precursor (frames summed by the SDK)."""
-        from pyTDFSDK.tims import tims_read_pasef_msms_v2
+        # Called directly rather than through pyTDFSDK: its _v2 wrapper passes a
+        # callback of the wrong ctypes type ("argument 4: expected CFunctionType
+        # instance"), and both wrappers copy every peak through a Python list.
+        from ctypes import POINTER, c_int64
 
-        result = tims_read_pasef_msms_v2(self._tdf.api, self._tdf.handle, precursor_ids)
-        return {int(k): (np.asarray(v[0], dtype=np.float64), np.asarray(v[1], dtype=np.float64))
-                for k, v in result.items()}
+        from pyTDFSDK.ctypes_data_structures import MSMS_SPECTRUM_FUNCTOR
+        from pyTDFSDK.error import throw_last_timsdata_error
+
+        api = self._tdf.api
+        ids = np.asarray(precursor_ids, dtype=np.int64)
+        result: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+        @MSMS_SPECTRUM_FUNCTOR
+        def on_spectrum(precursor_id, num_peaks, mz_values, area_values):
+            # The SDK owns these buffers only for the duration of the call.
+            result[int(precursor_id)] = (
+                np.ctypeslib.as_array(mz_values, (num_peaks,)).astype(np.float64),
+                np.ctypeslib.as_array(area_values, (num_peaks,)).astype(np.float64),
+            ) if num_peaks else (np.empty(0), np.empty(0))
+
+        if api.tims_read_pasef_msms(self._tdf.handle, ids.ctypes.data_as(POINTER(c_int64)),
+                                    len(ids), on_spectrum) == 0:
+            throw_last_timsdata_error(api)
+        return result
 
     def close(self) -> None:
         tdf = self._tdf

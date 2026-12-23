@@ -107,17 +107,33 @@ def add_mobility(summary: pd.DataFrame, scan_to_mobility) -> pd.DataFrame:
     spectrum can belong to one mobility population or several).
     """
     out = summary.copy()
-    out["mobility"] = np.nan
-    out["isolation_mobility_low"] = np.nan
-    out["isolation_mobility_high"] = np.nan
-    for frame_id, idx in out.groupby("parent_frame").groups.items():
-        rows = out.loc[idx]
-        out.loc[idx, "mobility"] = scan_to_mobility(int(frame_id), rows["scan_number"].to_numpy(float))
-    has_window = out["msms_frame_first"].notna()
-    for frame_id, idx in out[has_window].groupby("msms_frame_first").groups.items():
-        rows = out.loc[idx]
-        begin = scan_to_mobility(int(frame_id), rows["scan_begin"].to_numpy(float))
-        end = scan_to_mobility(int(frame_id), rows["scan_end"].to_numpy(float))
-        out.loc[idx, "isolation_mobility_low"] = np.minimum(begin, end)
-        out.loc[idx, "isolation_mobility_high"] = np.maximum(begin, end)
+    n = len(out)
+    mobility = np.full(n, np.nan)
+    low = np.full(n, np.nan)
+    high = np.full(n, np.nan)
+    # Calibration is per frame, so one SDK call per frame; grouping is done in
+    # numpy because per-group pandas indexing dominated on runs with ~10k frames.
+    for frame_id, rows in _rows_by(out["parent_frame"].to_numpy(float)):
+        mobility[rows] = scan_to_mobility(frame_id, out["scan_number"].to_numpy(float)[rows])
+    scan_begin = out["scan_begin"].to_numpy(float)
+    scan_end = out["scan_end"].to_numpy(float)
+    for frame_id, rows in _rows_by(out["msms_frame_first"].to_numpy(float)):
+        begin = scan_to_mobility(frame_id, scan_begin[rows])
+        end = scan_to_mobility(frame_id, scan_end[rows])
+        low[rows] = np.minimum(begin, end)
+        high[rows] = np.maximum(begin, end)
+    out["mobility"] = mobility
+    out["isolation_mobility_low"] = low
+    out["isolation_mobility_high"] = high
     return out
+
+
+def _rows_by(keys: np.ndarray):
+    """``(int key, row positions)`` for each distinct non-NaN key, ascending."""
+    valid = np.flatnonzero(~np.isnan(keys))
+    order = valid[np.argsort(keys[valid], kind="stable")]
+    if order.size == 0:
+        return
+    bounds = np.flatnonzero(np.diff(keys[order])) + 1
+    for rows in np.split(order, bounds):
+        yield int(keys[rows[0]]), rows
