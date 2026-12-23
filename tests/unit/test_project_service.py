@@ -1,6 +1,7 @@
 """Edits as ops with undo/redo, revisions, autosave and recovery, and target parsing."""
 
 import json
+import os
 from dataclasses import asdict
 
 import pytest
@@ -141,6 +142,10 @@ def test_save_autosave_and_recovery(tmp_path):
     auto = svc.flush_autosave()
     assert auto == tmp_path / "study.lctims.data" / "autosave.json"
     assert json.loads(auto.read_text())["project"]["groups"][0]["label"] == "edited"
+    # The save and the autosave land milliseconds apart, which a loaded machine can stamp
+    # with the same mtime; in use they are seconds apart. Make the order explicit.
+    later = path.stat().st_mtime + 2
+    os.utime(auto, (later, later))
 
     # A new session finds the autosave newer than the file.
     other = ProjectService(tmp_path / "state")
