@@ -82,3 +82,51 @@ def test_preview_then_add(client):
     # One undo removes both groups and their peaks.
     c.post("/api/project/undo")
     assert c.get("/api/project").json()["project"]["groups"] == []
+
+
+def _added_project(c, ids, name):
+    status = c.post("/api/project/new", json={"name": name}).json()
+    status = c.post("/api/project/replicates", json={"base_rev": status["rev"], "dataset_ids": ids}).json()
+    job = wait_job(c, c.post("/api/isoforms/preview", json={"text": SEQ}).json()["id"], timeout=300)
+    rev = c.get("/api/project/status").json()["rev"]
+    return c.post("/api/isoforms/add", json={"base_rev": rev,
+                                             "preview_id": job["result"]["preview_id"]}).json()
+
+
+def test_sites_job_staleness_and_persistence(client, tmp_path):
+    c, ids = client
+    added = _added_project(c, ids, "sites")
+    project = c.get("/api/project").json()["project"]
+    deam = next(g for g in project["groups"] if g["origin"]["key"] == "deamidated")
+    assert c.post("/api/sites/compute", json={"group_ids": ["nope"]}).status_code == 404
+    bad = c.post("/api/sites/compute", json={"group_ids": [deam["id"]], "references": {deam["id"]: "m_x"}})
+    assert bad.status_code == 422
+    assert c.get(f"/api/sites/{deam['id']}").status_code == 404
+
+    job = wait_job(c, c.post("/api/sites/compute", json={}).json()["id"], timeout=300)
+    assert job["state"] == "done", job.get("error")
+    assert job["result"]["merged"] == len(added["group_ids"])
+    res = c.get(f"/api/sites/{deam['id']}").json()
+    assert not res["stale"] and res["mode"] == "isoasp"
+    assert 4 in res["comparisons"][0]["localization"]["bracket"]["residue_index"]
+    listing = {x["group_id"]: x for x in c.get("/api/sites").json()}
+    assert listing[deam["id"]]["sites"][0]["confidence"] in ("high", "moderate")
+
+    # Editing a peak of the group makes its result stale (kept, flagged).
+    project = c.get("/api/project").json()["project"]
+    key = next(k for k in project["peaksets"] if k.startswith(deam["id"]))
+    peak = project["peaksets"][key][0]
+    rev = c.get("/api/project/status").json()["rev"]
+    c.post("/api/project/ops", json={"base_rev": rev, "ops": [
+        {"op": "set", "id": peak["id"], "field": "rt_end", "value": peak["rt_end"] + 0.05}]})
+    assert c.get(f"/api/sites/{deam['id']}").json()["stale"] is True
+    c.post("/api/project/undo")
+    assert c.get(f"/api/sites/{deam['id']}").json()["stale"] is False
+
+    # Saved next to the project; back after reopening.
+    path = tmp_path / "sites.lctims"
+    c.post("/api/project/save", json={"path": str(path)})
+    assert (tmp_path / "sites.lctims.data" / "sites.json").is_file()
+    c.post("/api/project/close", json={})
+    c.post("/api/project/open", json={"path": str(path)})
+    assert c.get(f"/api/sites/{deam['id']}").json()["stale"] is False

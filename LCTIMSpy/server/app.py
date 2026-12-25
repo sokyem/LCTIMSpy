@@ -54,6 +54,13 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
             finish_integrate_job(projects, bus, job)
             return
+        if job.kind == "sites":
+            from .routers.isoforms import finish_sites_job
+
+            finish_sites_job(projects, bus, job)
+            return
+        if job.kind == "isoforms":
+            return
         if job.kind in ("discover", "discover-cid"):
             bus.publish("discovery_run", {"job_id": job.id, "state": job.state,
                                           "dataset_id": job.dataset_id,

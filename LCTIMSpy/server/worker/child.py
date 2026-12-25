@@ -281,9 +281,48 @@ def run_isoforms(spec: dict, token) -> dict:
             "groups": len(groups), "peaks": sum(len(g["peaks"]) for g in groups)}
 
 
+def run_sites(spec: dict, token) -> dict:
+    """MS/MS similarity and site localisation for project groups (cache only).
+
+    The payload holds ``{"project": <document>, "groups": {group id: SiteConfig dict},
+    "entries": {dataset_id: cache key}}``; results go to ``out`` with each group's input
+    ``hash``, and the server keeps those that still match the document.
+    """
+    import time
+
+    from ...core.io.cache import Cache
+    from ...core.progress import ProgressEvent
+    from ...core.project.model import from_dict
+    from ...core.quant.sites import SiteConfig, compare_group, family_seen, group_hash
+    from ...discovery.pipeline import to_jsonable
+
+    payload = json.loads(Path(spec["payload"]).read_text(encoding="utf-8"))
+    project = from_dict(payload["project"])
+    cache = Cache(spec.get("cache_dir"))
+    entries = {ds: cache.get(key) for ds, key in payload["entries"].items()}
+    runs = [(r, entries.get(r.dataset_id)) for r in project.replicates]
+    entry_keys = {r.id: payload["entries"].get(r.dataset_id) for r in project.replicates}
+    report = ThrottledReporter()
+    results = []
+    todo = list(payload["groups"].items())
+    for i, (gid, cfg_dict) in enumerate(todo):
+        token.raise_if_cancelled()
+        group = next(g for g in project.groups if g.id == gid)
+        report(ProgressEvent("sites", i, len(todo), group.label))
+        cfg = SiteConfig().with_overrides(cfg_dict)
+        res = compare_group(project, group, runs, cache, cfg, family_seen(project, group))
+        res["hash"] = group_hash(project, group, entry_keys, cfg)
+        res["settings"] = cfg_dict
+        res["computed"] = time.time()
+        results.append(to_jsonable(res))
+    report(ProgressEvent("sites", len(todo), len(todo), "done"))
+    Path(spec["out"]).write_text(json.dumps({"results": results}), encoding="utf-8")
+    return {"groups": len(results)}
+
+
 RUNNERS = {"extract": run_extract, "copy": run_copy, "discover": run_discover,
            "discover-cid": run_discover_cid, "integrate": run_integrate,
-           "isoforms": run_isoforms}
+           "isoforms": run_isoforms, "sites": run_sites}
 
 
 def main(argv: list[str] | None = None) -> int:

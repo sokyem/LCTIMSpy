@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -126,3 +128,106 @@ def add_isoforms(body: IsoformAddIn, state: AppState = Depends(get_state)):
     return {**state.projects.status(), "ops": out["ops"],
             "group_ids": [g["id"] for g in groups], "integrated": integrated,
             "deferred": 0 if len(keys) <= MAX_INLINE else len(keys)}
+
+
+# ---- site analyses: MS/MS similarity, isomer site, mass-shift site (core.quant.sites) ----------
+
+class SitesRunIn(BaseModel):
+    group_ids: list[str] | None = Field(None, description="default: every group added from a sequence")
+    mode: Literal["auto", "isoasp", "epimer", "any"] = "auto"
+    references: dict[str, str] = Field({}, description="group id -> reference molecule id")
+    fragment_ppm: float | None = Field(None, gt=0, le=100)
+    precursor_ppm: float | None = Field(None, gt=0, le=100)
+
+
+@router.post("/sites/compute", response_model=JobOut, status_code=202)
+def start_sites(body: SitesRunIn, state: AppState = Depends(get_state)):
+    """Compare the MS/MS of each group's peaks and localise the site (a worker job)."""
+    from ...core.project.model import to_dict
+    from ...core.quant.sites import SiteConfig
+
+    copy, rev = state.projects.working_copy()
+    ids = body.group_ids or [g.id for g in copy.groups if g.origin]
+    known = {g.id: g for g in copy.groups}
+    missing = [i for i in ids if i not in known]
+    if missing:
+        raise not_found("group", missing[0])
+    if not ids:
+        raise HTTPException(422, detail={"error": "no_groups", "message":
+                                         "no group to analyse: add sequences first"})
+    cfgs = {}
+    for gid in ids:
+        ref = body.references.get(gid)
+        if ref is not None and ref not in {m.id for m in known[gid].molecules}:
+            raise HTTPException(422, detail={"error": "bad_reference", "message":
+                                             f"{ref} is not a molecule of group {gid}"})
+        cfg = SiteConfig(mode=body.mode, reference=ref).with_overrides(
+            {k: v for k, v in {"fragment_ppm": body.fragment_ppm,
+                               "precursor_ppm": body.precursor_ppm}.items() if v is not None})
+        cfgs[gid] = asdict(cfg)
+    entries = {}
+    for r in copy.replicates:
+        ds = state.registry.get(r.dataset_id)
+        entry = state.registry.cache_entry(ds) if ds else None
+        if entry is not None:
+            entries[r.dataset_id] = entry.key
+    tag = uuid.uuid4().hex[:12]
+    payload = _folder(state) / f"{tag}.sites.payload.json"
+    payload.write_text(json.dumps({"project": to_dict(copy), "groups": cfgs, "entries": entries,
+                                   "rev": rev}), encoding="utf-8")
+    spec = {"kind": "sites", "cache_dir": str(state.cache.root), "payload": str(payload),
+            "out": str(_folder(state) / f"{tag}.sites.json")}
+    return state.jobs.submit("sites", spec).snapshot()
+
+
+def finish_sites_job(projects, bus, job) -> None:
+    """Merge a finished sites job into the open document (called by the job manager)."""
+    from ...core.project.model import ProjectError
+
+    payload = Path(job.spec["payload"])
+    out = Path(job.spec["out"])
+    try:
+        if job.state != "done" or projects.project is None:
+            return
+        results = json.loads(out.read_text(encoding="utf-8"))["results"]
+        kept = projects.merge_sites(results)
+        job.result = {**(job.result or {}), "merged": kept}
+    except (OSError, ValueError, KeyError, ProjectError) as exc:
+        job.log_tail.append(f"merging site results failed: {exc!r}")
+    finally:
+        payload.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+        bus.publish("job", job.snapshot())
+
+
+@router.get("/sites")
+def list_sites(state: AppState = Depends(get_state)):
+    """Per group with a result: its state and the headline (site, confidence, similarity)."""
+    project = state.projects.require()
+    out = []
+    for g in project.groups:
+        res = state.projects.site_result(g.id)
+        if res is None:
+            continue
+        cmp_ = [c["localization"] for c in res.get("comparisons", []) if c.get("localization")]
+        out.append({"group_id": g.id, "label": g.label, "stale": res["stale"],
+                    "computed": res.get("computed"), "mode": res.get("mode"),
+                    "reference": res.get("reference"),
+                    "sites": [{"label": (loc.get("bracket") or {}).get("label"),
+                               "residues": loc.get("residues"), "confidence": loc.get("confidence")}
+                              for loc in cmp_],
+                    "shift_site": {mid: {"best": s.get("best"), "posterior": s.get("posterior")}
+                                   for mid, s in (res.get("shift_site") or {}).items()},
+                    "distinct": [p.get("distinct") for p in (res.get("similarity") or {}).get("pairs", [])]})
+    return out
+
+
+@router.get("/sites/{group_id}")
+def get_sites(group_id: str, state: AppState = Depends(get_state)):
+    project = state.projects.require()
+    if not any(g.id == group_id for g in project.groups):
+        raise not_found("group", group_id)
+    res = state.projects.site_result(group_id)
+    if res is None:
+        raise not_found("site analysis of group", group_id)
+    return res
