@@ -256,8 +256,34 @@ def run_integrate(spec: dict, token) -> dict:
             "skipped": len(run.skipped)}
 
 
+def run_isoforms(spec: dict, token) -> dict:
+    """Sequence -> Asn/Asp family -> every peak in the project's runs (cache only)."""
+    from ...core.errors import CacheError
+    from ...core.io.cache import Cache
+    from ...core.quant.isoforms import IsoformConfig, preview
+
+    cache = Cache(spec.get("cache_dir"))
+    runs = []
+    for ds, key in spec["runs"]:
+        entry = cache.get(key)
+        if entry is None:
+            raise CacheError(f"the extraction of dataset {ds} is no longer in the cache")
+        runs.append((ds, entry))
+    cfg = IsoformConfig().with_overrides(spec.get("overrides"))
+    out = preview(cache, runs, spec["lines"], spec["charges"], cfg, reporter=ThrottledReporter())
+    out["preview_id"] = spec["preview_id"]
+    from ...discovery.pipeline import to_jsonable
+
+    out = to_jsonable(out)                  # NaN -> null: the server serves it as JSON
+    Path(spec["out"]).write_text(json.dumps(out), encoding="utf-8")
+    groups = [g for s in out["sequences"] for g in s["groups"]]
+    return {"preview_id": spec["preview_id"], "sequences": len(out["sequences"]),
+            "groups": len(groups), "peaks": sum(len(g["peaks"]) for g in groups)}
+
+
 RUNNERS = {"extract": run_extract, "copy": run_copy, "discover": run_discover,
-           "discover-cid": run_discover_cid, "integrate": run_integrate}
+           "discover-cid": run_discover_cid, "integrate": run_integrate,
+           "isoforms": run_isoforms}
 
 
 def main(argv: list[str] | None = None) -> int:

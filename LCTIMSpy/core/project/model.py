@@ -93,6 +93,10 @@ class IsomerGroup:
     id: str
     label: str
     molecules: list[Molecule] = field(default_factory=list)
+    # Sequence-first provenance (core.quant.isoforms): the typed sequence, the form kind
+    # (native / deamidated / succinimide), its mass shift and candidate sites. None for
+    # groups added any other way; optional, so older project files still open.
+    origin: dict | None = None
 
 
 # ---- runs ---------------------------------------------------------------------------------

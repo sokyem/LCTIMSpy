@@ -1121,6 +1121,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/isoforms/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Preview
+         * @description Find each sequence's family and every peak of it in the project's runs (a job).
+         */
+        post: operations["start_preview_api_isoforms_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/isoforms/previews/{preview_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Preview */
+        get: operations["get_preview_api_isoforms_previews__preview_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/isoforms/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Isoforms
+         * @description Insert the chosen peaks as isomer groups with their peak sets (one undo step), then
+         *     integrate them.
+         */
+        post: operations["add_isoforms_api_isoforms_add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1564,6 +1622,64 @@ export interface components {
              * @default false
              */
             pick: boolean;
+        };
+        /** IsoformAddIn */
+        IsoformAddIn: {
+            /** Base Rev */
+            base_rev: number;
+            /** Preview Id */
+            preview_id: string;
+            /**
+             * Selection
+             * @default {}
+             */
+            selection: {
+                [key: string]: string[];
+            };
+        };
+        /** IsoformOverrides */
+        IsoformOverrides: {
+            /** Ppm */
+            ppm?: number | null;
+            /** N Isotopes */
+            n_isotopes?: number | null;
+            /** Min Snr */
+            min_snr?: number | null;
+            /** Min Rel Area */
+            min_rel_area?: number | null;
+            /** Max Peaks */
+            max_peaks?: number | null;
+            /** Rt Merge */
+            rt_merge?: number | null;
+            /** Im Merge Rel */
+            im_merge_rel?: number | null;
+        };
+        /** IsoformPreviewIn */
+        IsoformPreviewIn: {
+            /**
+             * Text
+             * @description one sequence per line, e.g. 'VYPNGAGVK 2+ 3+'
+             */
+            text: string;
+            /**
+             * Charges
+             * @default [
+             *       2
+             *     ]
+             */
+            charges: number[];
+            /**
+             * Include Family
+             * @default true
+             */
+            include_family: boolean;
+            /**
+             * Replicate Ids
+             * @description project replicates to search (default: all not excluded)
+             */
+            replicate_ids?: string[] | null;
+            /** @default {} */
+            overrides: components["schemas"]["IsoformOverrides"];
         };
         /** JobOut */
         JobOut: {
@@ -4301,6 +4417,103 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnnotateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_preview_api_isoforms_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IsoformPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_preview_api_isoforms_previews__preview_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_isoforms_api_isoforms_add_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IsoformAddIn"];
             };
         };
         responses: {

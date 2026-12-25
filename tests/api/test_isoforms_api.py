@@ -1,0 +1,84 @@
+"""Phase S1: sequence -> isomers through the API (real worker): preview job, then add."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from LCTIMSpy.core.io.cache import Cache
+from LCTIMSpy.core.io.extract import extract_to_cache
+from LCTIMSpy.discovery.synthetic import Scenario, SyntheticFrameSource, write_synthetic_d
+from LCTIMSpy.server.app import create_app
+from LCTIMSpy.server.settings import ServerSettings
+from tests.api.test_discovery_api import AUTH, REPO, TOKEN, wait_job
+from tests.unit.test_isoforms import SEQ, species
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    root = tmp_path_factory.mktemp("isoforms_api")
+    mp = pytest.MonkeyPatch()
+    mp.setenv("PYTHONPATH", str(REPO) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    settings = ServerSettings(cache_dir=root / "cache", state_dir=root / "state",
+                              scratch_dir=root / "scratch", token=TOKEN)
+    paths = []
+    for i, jitter in enumerate((0.0, 0.03)):
+        sc = Scenario(species(jitter), n_frames=300, seconds_per_frame=1.0, msms_every=3, seed=i)
+        d = write_synthetic_d(root / "data", f"run{i}.d", sc)
+        extract_to_cache(d, cache=Cache(settings.cache_dir), frame_source=SyntheticFrameSource(sc))
+        paths.append(d)
+    with TestClient(create_app(settings), headers=AUTH) as c:
+        ids = [c.post("/api/datasets", json={"path": str(p)}).json()["id"] for p in paths]
+        yield c, ids
+    mp.undo()
+
+
+def test_preview_needs_runs_in_the_project(client):
+    c, _ = client
+    c.post("/api/project/new", json={"name": "empty"})
+    r = c.post("/api/isoforms/preview", json={"text": SEQ})
+    assert r.status_code == 409 and r.json()["detail"]["error"] == "no_runs"
+    assert c.get("/api/isoforms/previews/0123456789ab").status_code == 404
+    assert c.get("/api/isoforms/previews/..%2Fx").status_code == 404
+
+
+def test_preview_then_add(client):
+    c, ids = client
+    status = c.post("/api/project/new", json={"name": "isoforms"}).json()
+    status = c.post("/api/project/replicates", json={"base_rev": status["rev"], "dataset_ids": ids}).json()
+    job = c.post("/api/isoforms/preview", json={"text": f"{SEQ} 2+ 3+\nVYPBGAGVK", "charges": [2]}).json()
+    job = wait_job(c, job["id"], timeout=300)
+    assert job["state"] == "done", job.get("error")
+    pid = job["result"]["preview_id"]
+    prev = c.get(f"/api/isoforms/previews/{pid}").json()
+    ok, bad = prev["sequences"]
+    assert "no defined mass" in bad["error"]
+    groups = {g["key"]: g for g in ok["groups"]}
+    assert len(groups["native"]["peaks"]) == 2 and len(groups["deamidated"]["peaks"]) == 2
+    assert set(prev["runs"]) == set(ids)
+
+    # Leave out the succinimide; keep only the first deamidated peak.
+    rev = c.get("/api/project/status").json()["rev"]
+    out = c.post("/api/isoforms/add", json={"base_rev": rev, "preview_id": pid, "selection": {
+        "0/succinimide-N": [], "0/deamidated": ["P1"]}}).json()
+    assert len(out["group_ids"]) == 2 and out["integrated"] > 0 and out["can_undo"]
+    project = c.get("/api/project").json()["project"]
+    deam = next(g for g in project["groups"] if g["origin"]["key"] == "deamidated")
+    assert [m["isomer_label"] for m in deam["molecules"]] == ["P1"]
+    native = next(g for g in project["groups"] if g["origin"]["key"] == "native")
+    rows = c.get("/api/results/precursors").json()["rows"]
+    p2 = [r for r in rows if r["molecule"].endswith("native P2") and r["charge"] == 2]
+    assert len(p2) == 2 and all(r["total_area"] > 0 for r in p2)     # integrated in both runs
+    assert len(native["molecules"]) == 2
+
+    # Stale revision: refused; nothing chosen: refused.
+    stale = c.post("/api/isoforms/add", json={"base_rev": rev, "preview_id": pid})
+    assert stale.status_code == 409
+    rev = c.get("/api/project/status").json()["rev"]
+    none = c.post("/api/isoforms/add", json={"base_rev": rev, "preview_id": pid, "selection": {
+        f"0/{k}": [] for k in groups} | {"1/native": []}})
+    assert none.status_code == 422
+
+    # One undo removes both groups and their peaks.
+    c.post("/api/project/undo")
+    assert c.get("/api/project").json()["project"]["groups"] == []
