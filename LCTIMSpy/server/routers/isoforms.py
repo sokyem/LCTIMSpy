@@ -167,10 +167,11 @@ def start_sites(body: SitesRunIn, state: AppState = Depends(get_state)):
         cfgs[gid] = asdict(cfg)
     entries = {}
     for r in copy.replicates:
-        ds = state.registry.get(r.dataset_id)
-        entry = state.registry.cache_entry(ds) if ds else None
-        if entry is not None:
-            entries[r.dataset_id] = entry.key
+        for ds_id in (r.dataset_id, r.cid_dataset_id):
+            ds = state.registry.get(ds_id) if ds_id else None
+            entry = state.registry.cache_entry(ds) if ds else None
+            if entry is not None:
+                entries[ds_id] = entry.key
     tag = uuid.uuid4().hex[:12]
     payload = _folder(state) / f"{tag}.sites.payload.json"
     payload.write_text(json.dumps({"project": to_dict(copy), "groups": cfgs, "entries": entries,

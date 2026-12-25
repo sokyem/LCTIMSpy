@@ -1,4 +1,4 @@
-"""Phase S1: sequence -> isomers through the API (real worker): preview job, then add."""
+"""Phases S1-S3 through the API (real worker): preview, add, MS2 sites, CID-TIMS pairing."""
 
 import os
 
@@ -11,6 +11,7 @@ from LCTIMSpy.discovery.synthetic import Scenario, SyntheticFrameSource, write_s
 from LCTIMSpy.server.app import create_app
 from LCTIMSpy.server.settings import ServerSettings
 from tests.api.test_discovery_api import AUTH, REPO, TOKEN, wait_job
+from tests.unit.test_cid_confirm import _shifted
 from tests.unit.test_isoforms import SEQ, species
 
 
@@ -27,14 +28,20 @@ def client(tmp_path_factory):
         d = write_synthetic_d(root / "data", f"run{i}.d", sc)
         extract_to_cache(d, cache=Cache(settings.cache_dir), frame_source=SyntheticFrameSource(sc))
         paths.append(d)
+    # A CID-TIMS run of the same sample, 0.4 min later on the gradient (not a replicate).
+    sc = Scenario(_shifted(species(), 0.4), n_frames=300, seconds_per_frame=1.0, seed=7,
+                  in_source_cid=True, cid_yield=0.4, site_mobility_shift=0.03)
+    d = write_synthetic_d(root / "data", "cid.d", sc)
+    extract_to_cache(d, cache=Cache(settings.cache_dir), frame_source=SyntheticFrameSource(sc))
+    paths.append(d)
     with TestClient(create_app(settings), headers=AUTH) as c:
         ids = [c.post("/api/datasets", json={"path": str(p)}).json()["id"] for p in paths]
-        yield c, ids
+        yield c, ids[:-1], ids[-1]
     mp.undo()
 
 
 def test_preview_needs_runs_in_the_project(client):
-    c, _ = client
+    c, _, _ = client
     c.post("/api/project/new", json={"name": "empty"})
     r = c.post("/api/isoforms/preview", json={"text": SEQ})
     assert r.status_code == 409 and r.json()["detail"]["error"] == "no_runs"
@@ -43,7 +50,7 @@ def test_preview_needs_runs_in_the_project(client):
 
 
 def test_preview_then_add(client):
-    c, ids = client
+    c, ids, _ = client
     status = c.post("/api/project/new", json={"name": "isoforms"}).json()
     status = c.post("/api/project/replicates", json={"base_rev": status["rev"], "dataset_ids": ids}).json()
     job = c.post("/api/isoforms/preview", json={"text": f"{SEQ} 2+ 3+\nVYPBGAGVK", "charges": [2]}).json()
@@ -94,7 +101,7 @@ def _added_project(c, ids, name):
 
 
 def test_sites_job_staleness_and_persistence(client, tmp_path):
-    c, ids = client
+    c, ids, _ = client
     added = _added_project(c, ids, "sites")
     project = c.get("/api/project").json()["project"]
     deam = next(g for g in project["groups"] if g["origin"]["key"] == "deamidated")
@@ -130,3 +137,33 @@ def test_sites_job_staleness_and_persistence(client, tmp_path):
     c.post("/api/project/close", json={})
     c.post("/api/project/open", json={"path": str(path)})
     assert c.get(f"/api/sites/{deam['id']}").json()["stale"] is False
+
+
+def test_cid_pairing_through_ops(client):
+    c, ids, cid = client
+    _added_project(c, ids, "cid")
+    project = c.get("/api/project").json()["project"]
+    deam = next(g for g in project["groups"] if g["origin"]["key"] == "deamidated")
+    r0 = next(r for r in project["replicates"] if r["dataset_id"] == ids[0])
+    rev = c.get("/api/project/status").json()["rev"]
+    same = c.post("/api/project/ops", json={"base_rev": rev, "ops": [
+        {"op": "set", "id": r0["id"], "field": "cid_dataset_id", "value": ids[0]}]})
+    assert same.status_code == 422                     # a run cannot be its own CID-TIMS run
+    c.post("/api/project/ops", json={"base_rev": rev, "ops": [
+        {"op": "set", "id": r0["id"], "field": "cid_dataset_id", "value": cid}]})
+    assert [r["id"] for r in c.get("/api/project").json()["project"]["replicates"]] == \
+        [r["id"] for r in project["replicates"]]      # the CID run is not a replicate
+
+    job = wait_job(c, c.post("/api/sites/compute", json={"group_ids": [deam["id"]]}).json()["id"],
+                   timeout=300)
+    assert job["state"] == "done", job.get("error")
+    cmp = c.get(f"/api/sites/{deam['id']}").json()["comparisons"][0]
+    (res,) = cmp["cid_tims"]
+    assert res["dataset_id"] == cid and res["replicate_id"] == r0["id"]
+    assert res["verdict"] == "supports", res["summary"]
+
+    # Unpairing changes the inputs: the stored result is stale until recomputed.
+    rev = c.get("/api/project/status").json()["rev"]
+    c.post("/api/project/ops", json={"base_rev": rev, "ops": [
+        {"op": "set", "id": r0["id"], "field": "cid_dataset_id", "value": None}]})
+    assert c.get(f"/api/sites/{deam['id']}").json()["stale"] is True

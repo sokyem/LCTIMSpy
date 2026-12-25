@@ -304,7 +304,9 @@ class ProjectService:
         if group is None:
             return None
         keys = {r.id: self.entry_key(r.id) for r in project.replicates}
-        return group_hash(project, group, keys, SiteConfig().with_overrides(settings))
+        cid = {r.id: getattr(self.entry_for(r.cid_dataset_id), "key", None)
+               for r in project.replicates if r.cid_dataset_id}
+        return group_hash(project, group, keys, SiteConfig().with_overrides(settings), cid)
 
     def merge_sites(self, results: list[dict]) -> int:
         """Keep the site results whose inputs still match the document; returns how many."""

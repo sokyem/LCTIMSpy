@@ -118,6 +118,9 @@ class Replicate:
     batch: str | None = None
     order: int = 0
     excluded: bool = False
+    # The CID-TIMS (in-source CID) run of the same sample and LC gradient, used only to
+    # confirm isomer sites (core.quant.sites); never quantified. Optional field.
+    cid_dataset_id: str | None = None
 
 
 @dataclass
@@ -318,6 +321,8 @@ def validate(project: Project) -> list[str]:
         unique(r.id, "replicate")
         if r.condition_id is not None and r.condition_id not in cond_ids:
             errors.append(f"replicate {r.name} refers to unknown condition {r.condition_id}")
+        if r.cid_dataset_id is not None and r.cid_dataset_id == r.dataset_id:
+            errors.append(f"replicate {r.name}: its CID-TIMS run must be another dataset")
     for g in project.groups:
         unique(g.id, "group")
         masses = []

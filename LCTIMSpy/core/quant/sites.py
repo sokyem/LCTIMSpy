@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 
 from .. import chem
-from ..project.model import IsomerGroup, Project, Replicate
+from ..project.model import IsomerGroup, Project, Replicate, peakset_key
 from .msms import target_spectra
 
 SITES_VERSION = 1
@@ -57,8 +57,9 @@ class SiteConfig:
 # ---- fingerprint ---------------------------------------------------------------------------
 
 def group_hash(project: Project, group: IsomerGroup, entry_keys: dict[str, str | None],
-               cfg: SiteConfig, extra: dict | None = None) -> str:
-    """Every input of a group's site result: peaks, sequences, runs, settings."""
+               cfg: SiteConfig, cid_keys: dict[str, str | None] | None = None) -> str:
+    """Every input of a group's site result: peaks, sequences, runs (and their CID-TIMS
+    runs), settings."""
     keys = sorted(k for k in project.peaksets if k.startswith(group.id + "|"))
     doc = {
         "v": SITES_VERSION,
@@ -66,8 +67,9 @@ def group_hash(project: Project, group: IsomerGroup, entry_keys: dict[str, str |
                       for m in group.molecules],
         "peaks": {k: [[p.molecule_id, p.rt_start, p.rt_end, p.im_start, p.im_end, p.excluded]
                       for p in project.peaksets[k]] for k in keys},
-        "runs": [[r.id, entry_keys.get(r.id), r.excluded] for r in project.replicates],
-        "origin": group.origin, "cfg": asdict(cfg), "extra": extra or {},
+        "runs": [[r.id, entry_keys.get(r.id), r.excluded, (cid_keys or {}).get(r.id)]
+                 for r in project.replicates],
+        "origin": group.origin, "cfg": asdict(cfg),
     }
     return hashlib.sha1(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -368,8 +370,11 @@ def shift_site(candidates: list[dict], spectra: list[tuple], charge: int, cfg: S
 # ---- one group --------------------------------------------------------------------------------
 
 def compare_group(project: Project, group: IsomerGroup, runs: list[tuple[Replicate, object]],
-                  cache, cfg: SiteConfig, family_seen: bool = False) -> dict:
-    """MS/MS similarity, mass-shift site and isomer site for one group (see module doc)."""
+                  cache, cfg: SiteConfig, family_seen: bool = False,
+                  cid_runs: dict[str, tuple[str, object]] | None = None) -> dict:
+    """MS/MS similarity, mass-shift site and isomer site for one group (see module doc);
+    with ``cid_runs`` ({DDA replicate id: (CID dataset id, CID cache entry)}) each
+    comparison is also checked with fragment mobilities (``confirm_cid``)."""
     from ...discovery.localize import NoiseModel
 
     origin = group.origin or {}
@@ -432,6 +437,75 @@ def compare_group(project: Project, group: IsomerGroup, runs: list[tuple[Replica
         res = isomer_site(seq0, mass, pools[ref]["norm"], pools[mid]["norm"], mode, cfg, noise)
         res["fragment_summary"]["noise_model"] = noise.to_dict()
         out["comparisons"].append({"reference": ref, "other": mid, **res})
+    if cid_runs:
+        dda = {r.id: e for r, e in runs}
+        for c in out["comparisons"]:
+            c["cid_tims"] = confirm_cid(project, group, out["charge"], c, dda, cid_runs, cache)
+    return out
+
+
+# ---- CID-TIMS --------------------------------------------------------------------------------
+
+def _species(project: Project, group: IsomerGroup, charge: int, molecule_id: str,
+             replicate_id: str, dda_entry, cache) -> dict | None:
+    """The ``species`` dict of discovery for one picked peak: bounds and the apex of the
+    DDA trace inside them."""
+    from ...discovery.traces import TraceConfig, species_chromatogram
+
+    m = next(x for x in group.molecules if x.id == molecule_id)
+    prec = next((p for p in m.precursors if p.charge == charge), None)
+    if prec is None:
+        return None
+    peaks = [k for k in project.peaksets.get(peakset_key(group.id, prec.adduct_key, replicate_id), [])
+             if k.molecule_id == molecule_id and not k.excluded]
+    if not peaks:
+        return None
+    k = peaks[0]
+    apex = (k.rt_start + k.rt_end) / 2
+    if dda_entry is not None:
+        rt, y = species_chromatogram(cache, dda_entry, prec.mz, charge, TraceConfig(n_isotopes=2))
+        sel = (rt >= k.rt_start) & (rt <= k.rt_end)
+        if sel.any() and y[sel].max() > 0:
+            apex = float(rt[sel][int(np.argmax(y[sel]))])
+    im = (k.im_start + k.im_end) / 2 if k.im_start is not None and k.im_end is not None \
+        else (prec.expected_im if prec.expected_im is not None else float("nan"))
+    return {"rt_start": k.rt_start, "rt_end": k.rt_end, "rt_apex": apex, "mobility": im,
+            "mz": prec.mz}
+
+
+def confirm_cid(project: Project, group: IsomerGroup, charge: int, comparison: dict,
+                dda: dict[str, object], cid_runs: dict[str, tuple[str, object]], cache) -> list[dict]:
+    """``discovery.cid_confirm`` for one comparison, once per CID-TIMS run.
+
+    The pair's RT windows come from its picked peaks in the DDA run paired with that
+    CID-TIMS run (the first such run when several share one); the fragments tested are
+    the comparison's ladder fragments (site-containing or not).
+
+    m/z windows use the project's MS1 tolerance, not discovery's 20 ppm: a deamidated
+    form's monoisotopic peak (+0.984 Da) lies ~18 ppm (2+) from the native M+1 isotope
+    (+1.003 Da), so a wide window merges the family's traces and can map a co-eluting
+    pair onto the deamidated form's peak.
+    """
+    from ...discovery.cid_confirm import CidConfig, confirm_candidate, fragment_mobilograms
+
+    s = project.settings
+    mz = next((p.mz for m in group.molecules for p in m.precursors if p.charge == charge), None)
+    ppm = s.tolerance_value if s.tolerance_unit == "ppm" or not mz else s.tolerance_value / mz * 1e6
+    cfg = CidConfig(ppm=float(min(ppm, 20.0)))
+    out, done = [], set()
+    for rid, (cid_ds, cid_entry) in cid_runs.items():
+        if cid_ds in done or cid_entry is None:
+            continue
+        a = _species(project, group, charge, comparison["reference"], rid, dda.get(rid), cache)
+        b = _species(project, group, charge, comparison["other"], rid, dda.get(rid), cache)
+        if a is None or b is None:
+            continue
+        done.add(cid_ds)
+        row = {"mono_mz": a["mz"], "charge": charge, "species_a": a, "species_b": b}
+        res = confirm_candidate(cache, cid_entry, row, comparison, cfg, cid_ds)
+        res["replicate_id"] = rid
+        res["mobilograms"] = fragment_mobilograms(cache, cid_entry, res, cfg)
+        out.append(res)
     return out
 
 

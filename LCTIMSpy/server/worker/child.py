@@ -302,6 +302,10 @@ def run_sites(spec: dict, token) -> dict:
     entries = {ds: cache.get(key) for ds, key in payload["entries"].items()}
     runs = [(r, entries.get(r.dataset_id)) for r in project.replicates]
     entry_keys = {r.id: payload["entries"].get(r.dataset_id) for r in project.replicates}
+    cid_keys = {r.id: payload["entries"].get(r.cid_dataset_id) for r in project.replicates
+                if r.cid_dataset_id}
+    cid_runs = {r.id: (r.cid_dataset_id, entries.get(r.cid_dataset_id))
+                for r in project.replicates if r.cid_dataset_id and not r.excluded}
     report = ThrottledReporter()
     results = []
     todo = list(payload["groups"].items())
@@ -310,8 +314,9 @@ def run_sites(spec: dict, token) -> dict:
         group = next(g for g in project.groups if g.id == gid)
         report(ProgressEvent("sites", i, len(todo), group.label))
         cfg = SiteConfig().with_overrides(cfg_dict)
-        res = compare_group(project, group, runs, cache, cfg, family_seen(project, group))
-        res["hash"] = group_hash(project, group, entry_keys, cfg)
+        res = compare_group(project, group, runs, cache, cfg, family_seen(project, group),
+                            cid_runs)
+        res["hash"] = group_hash(project, group, entry_keys, cfg, cid_keys)
         res["settings"] = cfg_dict
         res["computed"] = time.time()
         results.append(to_jsonable(res))
