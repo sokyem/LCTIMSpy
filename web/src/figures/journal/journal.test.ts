@@ -4,7 +4,7 @@ import { pdfPageOptions } from "../exportFigure";
 import { overlaps } from "../layout";
 import { pickFragments } from "./cid";
 import { compose, type Figure, LETTER_STRIP, type Slot } from "./compose";
-import { crc32, encodeTiff, packBits, pngSetDpi, sourceDataFiles, toCsv, zipStore } from "./encode";
+import { crc32, csvCell, encodeTiff, packBits, pngSetDpi, sourceDataFiles, toCsv, zipStore } from "./encode";
 import { allPanels, annotation, CID, LOC, seg, SIM } from "./fixtures";
 import { MAX_HEIGHT_MM, mmToPt, presetWidthMm, PRESETS, ptToMm, rampColor, STYLE } from "./journal";
 import { ionRuns, mirrorPanel } from "./mirror";
@@ -353,6 +353,15 @@ describe("encoders", () => {
     const readme = new TextDecoder().decode(files[0].data);
     expect(readme).toContain("Panel c: Mirror");
     expect(toCsv({ name: "t", columns: ["a", "b"], rows: [[1, 'x,"y"'], [null, Number.NaN]] })).toBe('a,b\n1,"x,""y"""\n,\n');
+  });
+
+  it("keeps CSV text from being read as a spreadsheet formula", () => {
+    expect(csvCell("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
+    expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
+    expect(csvCell("-1+2")).toBe("'-1+2");
+    expect(csvCell("+x,y")).toBe('"\'+x,y"');
+    expect(csvCell(-0.25)).toBe("-0.25");
+    expect(csvCell("P1 (RT 23.4)")).toBe("P1 (RT 23.4)");
   });
 
   it("makes a PDF page exactly the figure's physical size", async () => {

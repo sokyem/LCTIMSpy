@@ -69,7 +69,7 @@ export function FigureBuilder({ group, project, result }: { group: IsomerGroup; 
     const out = await Promise.all(fam.map(async (g) => {
       const p = precursorOf(g, g.molecules[0]?.id ?? "", charge);
       if (!p) return null;
-      const r = await api.post<ChromOut>(`/quant/${p.id}/chromatograms`, { replicate_ids: [rep!.id], level: "ms1", max_points: 1500 }, signal);
+      const r = await api.post<ChromOut>(`/quant/${encodeURIComponent(p.id)}/chromatograms`, { replicate_ids: [rep!.id], level: "ms1", max_points: 1500 }, signal);
       const one = r.replicates[0];
       const mono = one?.traces.filter((t) => t.kind === "isotope").sort((a, b) => a.mz - b.mz)[0] ?? one?.traces[0];
       return { g, one, mono };
@@ -83,7 +83,7 @@ export function FigureBuilder({ group, project, result }: { group: IsomerGroup; 
   const mob = useFetch(rep && charge ? `mob:${rev}:${rep.id}:${charge}:${group.id}` : null, async (signal) => {
     const p = precursorOf(group, group.molecules[0]?.id ?? "", charge);
     if (!p) return null;
-    const r = await api.post<MobOut>(`/quant/${p.id}/mobilograms`, { replicate_ids: [rep!.id] }, signal);
+    const r = await api.post<MobOut>(`/quant/${encodeURIComponent(p.id)}/mobilograms`, { replicate_ids: [rep!.id] }, signal);
     return mobilogramData(r.series, group);
   });
 

@@ -7,6 +7,7 @@ import type { IsomerGroup, PrecursorRow, Project } from "../doc/types";
 import type { CidResult } from "../figures/journal/cid";
 import { cidDeltaPanel, cidMobilogramsPanel, pickFragments } from "../figures/journal/cid";
 import type { Slot } from "../figures/journal/compose";
+import { csvCell } from "../figures/journal/encode";
 import { peakColor, STYLE } from "../figures/journal/journal";
 import { mirrorPanel } from "../figures/journal/mirror";
 import { MOBILITY_LABEL } from "../figures/journal/plot";
@@ -378,9 +379,8 @@ export function mobilogramData(series: { molecule_id: string | null; mobility: n
 // ---- report CSV -------------------------------------------------------------------------------
 
 function cell(v: unknown): string {
-  if (v == null) return "";
-  const s = typeof v === "number" ? (Number.isFinite(v) ? String(Number(v.toPrecision(8))) : "") : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v === "number") return csvCell(Number.isFinite(v) ? Number(v.toPrecision(8)) : null);
+  return csvCell(v == null ? null : String(v));
 }
 
 /** One row per peak of every sequence group: its measurements, mass-shift site, isomer site

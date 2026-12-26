@@ -230,14 +230,17 @@ export function encodeTiff(rgba: Uint8Array | Uint8ClampedArray, width: number, 
 
 // ---- source data -------------------------------------------------------------------------------
 
-function cell(v: Cell): string {
+/** One CSV cell. Text that a spreadsheet would read as a formula (=, +, -, @, tab, CR at the
+ *  start) gets a leading apostrophe; numbers are left alone so negative values stay numeric. */
+export function csvCell(v: Cell): string {
   if (v == null) return "";
-  const s = typeof v === "number" ? (Number.isFinite(v) ? String(v) : "") : String(v);
+  let s = typeof v === "number" ? (Number.isFinite(v) ? String(v) : "") : String(v);
+  if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(t: SourceTable): string {
-  return [t.columns.map(cell).join(","), ...t.rows.map((r) => r.map(cell).join(","))].join("\n") + "\n";
+  return [t.columns.map((c) => csvCell(c)).join(","), ...t.rows.map((r) => r.map((c) => csvCell(c)).join(","))].join("\n") + "\n";
 }
 
 export const safeName = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "data";

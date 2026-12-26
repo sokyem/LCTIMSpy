@@ -36,7 +36,7 @@ const MODES: { id: LocalizationMode; name: string }[] = [
 
 async function siteResult(groupId: string, signal?: AbortSignal): Promise<SiteResult | null> {
   try {
-    return await api.get<SiteResult>(`/sites/${groupId}`, signal);
+    return await api.get<SiteResult>(`/sites/${encodeURIComponent(groupId)}`, signal);
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;

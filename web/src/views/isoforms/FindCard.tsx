@@ -50,7 +50,7 @@ export function FindCard({ project, searchIds, onAdded }: {
     if (job.state === "done" && job.result?.preview_id) {
       const id = String(job.result.preview_id);
       setJobId(null);
-      api.get<IsoformPreview>(`/isoforms/previews/${id}`).then(
+      api.get<IsoformPreview>(`/isoforms/previews/${encodeURIComponent(id)}`).then(
         (p) => {
           setPreview(p);
           setSel(defaultSelection(p));
