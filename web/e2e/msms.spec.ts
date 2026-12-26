@@ -24,8 +24,17 @@ test("annotated MS/MS: spectra per isomer, labels, mirror, zoom, SVG and PDF", a
       const rec: { type: string; size: number; text?: string } = { type: blob.type, size: blob.size };
       w.exports.push(rec);
       if (blob.type === "image/svg+xml") void blob.text().then((t) => (rec.text = t));
+      // The PDF's bytes as Latin-1 text, to read its (uncompressed) text operators.
+      if (blob.type === "application/pdf") void blob.arrayBuffer().then((buf) => (rec.text = new TextDecoder("latin1").decode(buf)));
       return orig(blob);
     };
+  });
+  // A spectrum without RT (caption "RT – min") from a run whose name needs the Symbol font
+  // (Δ, ≥) or has no PDF glyph at all (⁺): none of it may garble the PDF's text.
+  await page.route("**/api/msms/annotate", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, rt: null, replicate: `${body.replicate} Δ≥⁺` } });
   });
   await page.getByRole("button", { name: /^Project/ }).click();
   await page.getByRole("button", { name: "Pick peaks", exact: true }).click();
@@ -85,6 +94,14 @@ test("annotated MS/MS: spectra per isomer, labels, mirror, zoom, SVG and PDF", a
   expect(svg.text).toMatch(/^<\?xml[\s\S]*<svg[\s\S]*VYPD\[isoAsp\]GAGVK/);
   expect(svg.text).not.toContain("var(--");
   expect(pdf.size).toBeGreaterThan(5000);
+  // Every drawn string is one byte per character (a non-Latin-1 one used to turn the whole line
+  // into two-byte garbage); the caption's "–" and the run's "Δ≥" are set in Symbol, "⁺" as "+".
+  const shown = [...(pdf.text ?? "").matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)].map((m) => m[1]);
+  expect(shown.filter((t) => t.includes("\u0000"))).toEqual([]);
+  expect(shown).toContain(" min · 1/K0 0.771 · CE 30 eV");
+  expect(shown.filter((t) => /^m\/z [\d.]+ \\\(2\+\\\) · \S+ $/.test(t))).toHaveLength(1);
+  expect(shown).toEqual(expect.arrayContaining(["D\u00b3", "-"]));
+  expect(pdf.text).toContain("/BaseFont /Symbol");
 
   expect(errors).toEqual([]);
 });

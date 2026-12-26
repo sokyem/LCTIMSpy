@@ -64,14 +64,23 @@ export const SYMBOL_CODES: Record<string, string> = {
   "→": "\u00ae", "←": "\u00ac", "↑": "\u00ad", "↓": "\u00af", "≤": "\u00a3", "≥": "\u00b3", "≈": "\u00bb",
 };
 
-export const pdfEncodable = (ch: string) => ch.charCodeAt(0) <= 255 || ch in SYMBOL_CODES;
+export const pdfEncodable = (ch: string) => (ch.codePointAt(0) ?? 0) <= 255 || ch in SYMBOL_CODES;
 
-/** A run's text cut where it switches between Helvetica and Symbol (PDF only). */
+/** Stand-ins for characters neither Helvetica nor Symbol has (PDF only); anything else is "?". */
+export const PDF_FALLBACK: Record<string, string> = {
+  "—": "-", "‐": "-", "‑": "-", "‘": "'", "’": "'", "‚": ",", "“": "\"", "”": "\"", "„": "\"",
+  "…": "...", "•": "\u00b7", "′": "'", "″": "\"", "\u2009": " ", "\u202f": " ", "\u200a": " ",
+  "⁺": "+", "⁻": "-", "⁰": "0", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+  "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+};
+
+/** A run's text cut where it switches between Helvetica and Symbol (PDF only); characters
+ *  neither font can set become a stand-in, so one of them cannot garble the whole line. */
 export function pdfSegments(s: string): { s: string; symbol: boolean }[] {
   const out: { s: string; symbol: boolean }[] = [];
   for (const ch of s) {
     const symbol = ch in SYMBOL_CODES;
-    const c = symbol ? SYMBOL_CODES[ch] : ch;
+    const c = symbol ? SYMBOL_CODES[ch] : (ch.codePointAt(0) ?? 0) <= 255 ? ch : PDF_FALLBACK[ch] ?? "?";
     const last = out[out.length - 1];
     if (last && last.symbol === symbol) last.s += c;
     else out.push({ s: c, symbol });
