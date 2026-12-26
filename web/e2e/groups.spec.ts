@@ -16,7 +16,18 @@ test("experimental design and group comparison", async ({ page }) => {
 
   await page.goto("/?token=e2e");
   await page.getByRole("button", { name: /^Project/ }).click();
+  // Let the pick job finish and merge before editing: if it changes the document (earlier specs can
+  // leave unpicked targets), an edit sent meanwhile would race it and get a 409 (retried by the app).
+  const started = page.waitForResponse((r) => r.url().endsWith("/api/jobs/integrate") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Pick peaks", exact: true }).click();
+  const jobId = (await (await started).json()).id as string;
+  let appliedRev: number | null = null;
+  await expect.poll(async () => {
+    const job = await (await page.request.get(`/api/jobs/${jobId}`)).json();
+    appliedRev = job.result?.applied_rev ?? null;
+    return job.state === "done" && job.result && "merged" in job.result;
+  }, { timeout: 45_000 }).toBe(true);
+  if (appliedRev != null) await expect(page.getByRole("button", { name: /^Undo Auto-pick peaks/ })).toBeVisible();
 
   // ---- the volcano: the planted changes come out, in the condition's colour
   await page.locator(".dv-tab").filter({ hasText: "Group comparison" }).click();
