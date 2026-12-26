@@ -1,4 +1,4 @@
-import { Database, FolderKanban, Radar, Settings, Waves } from "lucide-react";
+import { Database, Dna, FolderKanban, Radar, Settings, Waves } from "lucide-react";
 
 import { useServerState } from "./api/events";
 import { JobBar } from "./components/JobBar";
@@ -9,6 +9,7 @@ import { useReadySamples, useStore } from "./store";
 import { DatasetsView } from "./views/DatasetsView";
 import { DiscoveryView } from "./views/DiscoveryView";
 import { DocumentView } from "./views/document/DocumentView";
+import { IsoformsView } from "./views/isoforms/IsoformsView";
 import { SettingsView } from "./views/SettingsView";
 
 export function App() {
@@ -41,6 +42,15 @@ export function App() {
         </button>
         <button
           className="nav-item"
+          aria-current={view === "isoforms" ? "page" : undefined}
+          onClick={() => setView("isoforms")}
+          title="Type a peptide sequence: find its isomers, compare their MS/MS, localise the site, make figures"
+        >
+          <Dna size={16} aria-hidden style={{ marginLeft: 2, marginRight: 2 }} />
+          Sequence → isomers
+        </button>
+        <button
+          className="nav-item"
           aria-current={view === "datasets" ? "page" : undefined}
           onClick={() => setView("datasets")}
           title="Register and extract runs"
@@ -70,6 +80,7 @@ export function App() {
       </nav>
       <main className={`main ${view === "document" ? "main-fill" : ""}`} id="main">
         {view === "document" && <DocumentView />}
+        {view === "isoforms" && <IsoformsView />}
         {view === "datasets" && <DatasetsView />}
         {view === "settings" && <SettingsView />}
         {view === "discovery" && <DiscoveryView />}

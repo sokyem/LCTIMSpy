@@ -40,10 +40,20 @@ export interface Molecule {
   precursors: Precursor[];
 }
 
+/** Where a group came from: a typed sequence's Asn/Asp family (sequence -> isomers). */
+export interface GroupOrigin {
+  sequence: string;
+  key: string;
+  kind: string;
+  delta: number;
+  forms: { kind: string; sequence: string; position: number | null; residue: string | null; label: string }[];
+}
+
 export interface IsomerGroup {
   id: string;
   label: string;
   molecules: Molecule[];
+  origin?: GroupOrigin | null;
 }
 
 export interface Condition {
@@ -61,6 +71,8 @@ export interface Replicate {
   batch: string | null;
   order: number;
   excluded: boolean;
+  /** Its CID-TIMS run (same sample and LC), for fragment-mobility site checks. */
+  cid_dataset_id?: string | null;
 }
 
 export interface Peak {

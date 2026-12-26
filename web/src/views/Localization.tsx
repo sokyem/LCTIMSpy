@@ -59,7 +59,7 @@ export function LocalizationSection({ d, dark, runId, col }: { d: CandidateDetai
   );
 }
 
-function SitePanel({ loc }: { loc: Localization }) {
+export function SitePanel({ loc }: { loc: Localization }) {
   const inBracket = new Set(loc.bracket?.segments ?? []);
   const segs = siteSegments(loc);
   const top = Math.max(...segs.map(({ seg }) => seg.posterior), 1e-9);

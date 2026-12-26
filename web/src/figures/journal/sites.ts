@@ -5,7 +5,7 @@ import type { Localization } from "../../api/client";
 import { siteSegments } from "../../lib/localization";
 import { ION_COLORS, PEAK_COLORS, STYLE } from "./journal";
 import {
-  axisBottom, axisLeft, CAP, legend, linear, type PanelBuilder, ticksIn, X_AXIS_H, yAxisWidth,
+  axisBottom, axisLeft, CAP, legendHeader, linear, type PanelBuilder, ticksIn, X_AXIS_H, yAxisWidth,
 } from "./plot";
 import { type Prim, type Run, runs, runsWidth } from "./scene";
 
@@ -48,11 +48,16 @@ export function ratioPanel(input: RatioInput): PanelBuilder {
     const yTicks = ticksIn(-ext, ext, 4);
     const left = yAxisWidth(yTicks, true);
     const right = width - 3;
-    const plotTop = 3;
+    const lg = legendHeader([
+      { label: runs("b ions"), color: ION_COLORS.b, kind: "dot" },
+      { label: runs("y ions"), color: ION_COLORS.y, kind: "dot" },
+      { label: runs("unchanged"), color: STYLE.muted, kind: "open" },
+    ], right);
+    const plotTop = lg.height + 1.5;
     const plotBottom = height - X_AXIS_H;
     const sx = linear([lo, hi], [left, right]);
     const sy = linear([-ext * 1.08, ext * 1.08], [plotBottom, plotTop]);
-    const items: Prim[] = [];
+    const items: Prim[] = [...lg.items];
     if (loc.bracket?.segments.length) {
       const bs = loc.bracket.segments.map((k) => segs[k]);
       const a = sx(Math.min(...bs.map((s) => s.start)));
@@ -72,12 +77,6 @@ export function ratioPanel(input: RatioInput): PanelBuilder {
     items.push(...axisLeft(sy, left, yTicks, log2Label(input.aName, input.bName)));
     const t = residueTicks(loc, sx);
     items.push(...axisBottom(sx, plotBottom, t.pos, runs("Cleavage position along the sequence"), t.text));
-    const lg = legend([
-      { label: runs("b ions"), color: ION_COLORS.b, kind: "dot" },
-      { label: runs("y ions"), color: ION_COLORS.y, kind: "dot" },
-      { label: runs("unchanged"), color: STYLE.muted, kind: "open" },
-    ], right - 1, plotTop + 1);
-    items.push(...lg.items);
     return {
       kind: "ratio", title: input.title, width, height, items, notes: [],
       data: [{ name: "fragment_ratios", columns: ["ion", "series", "mz", "prefix_mass", "log2_ratio", "se", "changed", "contains_best_site"],
@@ -138,10 +137,19 @@ export function posteriorPanel(input: PosteriorInput): PanelBuilder {
   };
 }
 
-/** Bars for the isomer-site segments of a localisation (best one highlighted). */
+/** Bars for the isomer-site segments of a localisation (best one highlighted). A single
+ * residue is named with its position ("D4"), so repeated residues stay distinct. */
 export function segmentBars(loc: Localization): Bar[] {
-  return siteSegments(loc).filter(({ seg }) => seg.allowed)
-    .map(({ index, seg }) => ({ label: seg.label, value: seg.posterior, highlight: index === loc.best_segment }));
+  let pos = 0;
+  return siteSegments(loc)
+    .map(({ index, seg }) => {
+      const first = pos + 1;
+      pos += Math.max(1, seg.n_residues ?? 1);
+      const label = (seg.n_residues ?? 1) === 1 && /^[A-Z]$/.test(seg.label) ? `${seg.label}${first}` : seg.label;
+      return { index, seg, label };
+    })
+    .filter(({ seg }) => seg.allowed)
+    .map(({ index, seg, label }) => ({ label, value: seg.posterior, highlight: index === loc.best_segment }));
 }
 
 export interface ShiftCandidate {

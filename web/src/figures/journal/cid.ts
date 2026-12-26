@@ -7,7 +7,7 @@ import { siteSegments } from "../../lib/localization";
 import { ionRuns } from "./mirror";
 import { ION_COLORS, peakColor, STYLE } from "./journal";
 import {
-  axisBottom, axisLeft, CAP, legend, legendRow, linear, linePath, MOBILITY_LABEL, MZ_LABEL, type PanelBuilder,
+  axisBottom, axisLeft, CAP, legendHeader, legendRow, linear, linePath, MOBILITY_LABEL, MZ_LABEL, type PanelBuilder,
   ticksIn, X_AXIS_H, X_AXIS_H_NOLABEL, yAxisWidth,
 } from "./plot";
 import { type Prim, type Run, runs, runsWidth } from "./scene";
@@ -60,11 +60,15 @@ export function cidDeltaPanel(input: CidDeltaInput): PanelBuilder {
     const yTicks = ticksIn(-ext, ext, 4);
     const left = yAxisWidth(yTicks, true);
     const right = width - 3;
-    const plotTop = 3;
+    const lg = legendHeader([
+      { label: runs("contains the site"), color: STYLE.muted, kind: "dot" },
+      { label: runs("site-free"), color: STYLE.muted, kind: "open" },
+    ], right);
+    const plotTop = lg.height + 1.5;
     const plotBottom = height - X_AXIS_H;
     const sx = linear([lo, hi], [left, right]);
     const sy = linear([-ext * 1.1, ext * 1.1], [plotBottom, plotTop]);
-    const items: Prim[] = [];
+    const items: Prim[] = [...lg.items];
     items.push({ t: "rect", x: left, y: sy(thr), w: right - left, h: sy(-thr) - sy(thr), fill: STYLE.wash });
     items.push({ t: "line", x1: left, y1: sy(0), x2: right, y2: sy(0), stroke: STYLE.faint, w: STYLE.minLine, dash: [1.5, 1.5] });
     obs.forEach((f, i) => {
@@ -89,11 +93,6 @@ export function cidDeltaPanel(input: CidDeltaInput): PanelBuilder {
     } else {
       items.push(...axisBottom(sx, plotBottom, ticksIn(lo, hi, 4), MZ_LABEL));
     }
-    const lg = legend([
-      { label: runs("contains the site"), color: STYLE.muted, kind: "dot" },
-      { label: runs("site-free"), color: STYLE.muted, kind: "open" },
-    ], right - 1, plotTop + 1);
-    items.push(...lg.items);
     return {
       kind: "cid-delta", title: input.title, width, height, items, notes: [],
       data: [{ name: "cid_fragments", columns: ["ion", "mz", "charge", "contains_site", "verdict", "coelution", "inv_k0_a", "inv_k0_b",

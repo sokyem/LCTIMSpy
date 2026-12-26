@@ -170,6 +170,14 @@ export function legendRow(items: LegendItem[], x: number, cy: number): { items: 
   return { items: out, width: lx - x - 6 };
 }
 
+/** A one-row legend right-aligned above the plot (kept off the data); returns its primitives
+ * and the height it takes from the top of the panel. */
+export function legendHeader(items: LegendItem[], right: number): { items: Prim[]; height: number } {
+  const height = T + 2;
+  const width = legendRow(items, 0, 0).width;
+  return { items: legendRow(items, right - width, height / 2).items, height };
+}
+
 /** "Intensity (×10⁵)"-style scaling of an absolute axis: [divisor, label runs]. */
 export function intensityScale(max: number, what = "Intensity"): [number, Run[]] {
   if (!(max > 0) || !Number.isFinite(max)) return [1, runs(`${what} (a.u.)`)];

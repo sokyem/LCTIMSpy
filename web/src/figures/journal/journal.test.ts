@@ -5,7 +5,7 @@ import { overlaps } from "../layout";
 import { pickFragments } from "./cid";
 import { compose, type Figure, LETTER_STRIP, type Slot } from "./compose";
 import { crc32, encodeTiff, packBits, pngSetDpi, sourceDataFiles, toCsv, zipStore } from "./encode";
-import { allPanels, annotation, CID, LOC, SIM } from "./fixtures";
+import { allPanels, annotation, CID, LOC, seg, SIM } from "./fixtures";
 import { MAX_HEIGHT_MM, mmToPt, presetWidthMm, PRESETS, ptToMm, rampColor, STYLE } from "./journal";
 import { ionRuns, mirrorPanel } from "./mirror";
 import { intensityScale } from "./plot";
@@ -200,6 +200,19 @@ describe("journal figures", () => {
     expect(segmentBars(LOC).map((b) => [b.label, b.highlight])).toEqual([["V1", false], ["Y2", false], ["P3", false], ["N4", true], ["G5", false], ["AGVDK", false]]);
     expect(shiftBars([{ position: 4, residue: "N", posterior: 0.97 }, { position: 9, residue: "N", posterior: 0.03 }], 4))
       .toEqual([{ label: "N4", value: 0.97, highlight: true }, { label: "N9", value: 0.03, highlight: false }]);
+  });
+
+  it("numbers single-residue site bars so a repeated residue stays distinct", () => {
+    // A typed-sequence ladder names segments by residue only (D … D); only N/D are allowed.
+    const letters = [..."VYPDGAGVDK"];
+    let m = 0;
+    const segments = letters.map((aa) => {
+      const s = seg(m, m + 100, aa, aa === "D" ? 0.5 : 0);
+      m += 100;
+      return { ...s, allowed: aa === "D" };
+    });
+    const loc = { ...LOC, segments, best_segment: 3, bracket: null };
+    expect(segmentBars(loc).map((b) => [b.label, b.highlight])).toEqual([["D4", true], ["D9", false]]);
   });
 });
 

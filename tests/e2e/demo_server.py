@@ -17,6 +17,11 @@ the project ``study/demo_study.lctims`` over them, which is opened at start-up.
 The same study acquired with diaPASEF (``dia/DIA_Cont_1.d`` ...: four runs, MS2
 windows extracted) and its project ``dia/demo_dia.lctims``, whose precursors carry
 y ions as MS2 transitions -- File > Open it to try MS2 fragment chromatograms.
+
+Sequence -> isomers: two DDA-PASEF runs of VYPNGAGVDK and its Asn/Asp family
+(``isoforms/Isoforms_1.d``, ``Isoforms_2.d``: a co-eluting epimer, isoAsp and Asp at
+N4, a succinimide) and a CID-TIMS run of the same sample 0.4 min later on the gradient
+(``Isoforms_CID.d``). Not in any project: the guided view adds them.
 """
 
 import argparse
@@ -46,12 +51,15 @@ from LCTIMSpy.server.settings import ServerSettings
 from tests.api.test_discovery_api import SPECIES, write_peaks_csv
 from tests.conftest import FakeFrameSource, make_fake_d
 from tests.unit.test_cid_confirm import PAIR, SEQ, SHIFT, _shifted
+from tests.unit.test_isoforms import species as isoform_species
 
 DISCOVERY_RUN = "PASEF_isomers.d"
 STUDY_PROJECT = "demo_study.lctims"
 DIA_PROJECT = "demo_dia.lctims"
 LOCALIZATION_DDA = "Localization_DDA.d"
 LOCALIZATION_CID = "Localization_CID.d"
+ISOFORM_RUNS = ("Isoforms_1.d", "Isoforms_2.d")
+ISOFORM_CID = "Isoforms_CID.d"
 
 
 def build(root: Path) -> ServerSettings:
@@ -74,6 +82,7 @@ def build(root: Path) -> ServerSettings:
     build_study(root, cache, registry)
     build_dia_study(root, cache, registry)
     build_localization(root, cache, registry)
+    build_isoforms(root, cache, registry)
     return settings
 
 
@@ -92,6 +101,23 @@ def build_localization(root: Path, cache: Cache, registry: DatasetRegistry) -> N
     mz = (sequence_mass(SEQ, "") + 2 * PROTON) / 2
     (folder / "Localization_DDA.denovo.csv").write_text(
         f"Scan,Peptide,ALC (%),m/z,z,RT\nF1:3,{SEQ},90,{mz:.4f},2,2.0\n", encoding="utf-8")
+
+
+def build_isoforms(root: Path, cache: Cache, registry: DatasetRegistry) -> None:
+    """The sequence -> isomers demo: a peptide's Asn/Asp family in two DDA-PASEF runs and a
+    CID-TIMS run (tests/unit/test_isoforms.py). Synthetic data shows the views work, not
+    the chemistry."""
+    folder = root / "data" / "isoforms"
+    runs = [(name, Scenario(isoform_species(jitter), n_frames=300, seconds_per_frame=1.0,
+                            msms_every=3, seed=i))
+            for i, (name, jitter) in enumerate(zip(ISOFORM_RUNS, (0.0, 0.03)))]
+    runs.append((ISOFORM_CID, Scenario(_shifted(isoform_species(), 0.4), n_frames=300,
+                                       seconds_per_frame=1.0, seed=7, in_source_cid=True,
+                                       cid_yield=0.4, site_mobility_shift=0.03)))
+    for name, sc in runs:
+        d = write_synthetic_d(folder, name, sc)
+        extract_to_cache(d, cache=cache, frame_source=SyntheticFrameSource(sc))
+        registry.add(str(d), group="isoforms")
 
 
 def build_study(root: Path, cache: Cache, registry: DatasetRegistry) -> Path:
