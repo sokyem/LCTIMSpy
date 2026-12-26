@@ -58,7 +58,7 @@ SETTABLE = {
     Molecule: {"name", "sequence", "formula", "neutral_mass", "isomer_label", "expected_rt", "slot"},
     Precursor: {"expected_im", "expected_ccs"},
     Transition: {"quantitative", "label", "slot"},
-    Replicate: {"name", "condition_id", "batch", "order", "excluded"},
+    Replicate: {"name", "condition_id", "batch", "order", "excluded", "cid_dataset_id"},
     Condition: {"name", "is_control", "slot"},
     Peak: {"rt_start", "rt_end", "im_start", "im_end", "molecule_id", "excluded", "note", "source"},
 }

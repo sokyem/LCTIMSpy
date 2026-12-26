@@ -74,6 +74,8 @@ class ProjectService:
         self.undo_stack: list[dict] = []
         self.redo_stack: list[dict] = []
         self.results: dict[str, dict] = {}
+        # Site analyses (core.quant.sites) per group id, each with the ``hash`` of its inputs.
+        self.sites: dict[str, dict] = {}
 
     # ---- state ----------------------------------------------------------------------------
 
@@ -147,6 +149,7 @@ class ProjectService:
             self._cancel_autosave()
             self._reset(project, path)
             self.results = _load_results(data_dir_for(path))
+            self.sites = _load_sites(data_dir_for(path))
             if recovered:
                 self.saved_rev = -1
             self._remember(path)
@@ -170,6 +173,7 @@ class ProjectService:
             old_auto = self.autosave_path()
             target = save_project(project, target)
             _save_results(data_dir_for(target), self.results)
+            _save_sites(data_dir_for(target), self.sites)
             self._cancel_autosave()
             old_auto.unlink(missing_ok=True)
             self.path = target
@@ -290,6 +294,42 @@ class ProjectService:
             if kept:
                 self._changed("project_results", {"rev": self.rev, "n": kept})
             return kept
+
+    # ---- site analyses (core.quant.sites) ---------------------------------------------------
+
+    def _site_hash(self, project: Project, group_id: str, settings: dict) -> str | None:
+        from ..quant.sites import SiteConfig, group_hash
+
+        group = next((g for g in project.groups if g.id == group_id), None)
+        if group is None:
+            return None
+        keys = {r.id: self.entry_key(r.id) for r in project.replicates}
+        cid = {r.id: getattr(self.entry_for(r.cid_dataset_id), "key", None)
+               for r in project.replicates if r.cid_dataset_id}
+        return group_hash(project, group, keys, SiteConfig().with_overrides(settings), cid)
+
+    def merge_sites(self, results: list[dict]) -> int:
+        """Keep the site results whose inputs still match the document; returns how many."""
+        with self._lock:
+            project = self.require()
+            kept = 0
+            for res in results:
+                if res.get("hash") and res["hash"] == self._site_hash(project, res["group_id"],
+                                                                      res.get("settings") or {}):
+                    self.sites[res["group_id"]] = res
+                    kept += 1
+            if kept:
+                self._changed("project_sites", {"rev": self.rev, "n": kept})
+            return kept
+
+    def site_result(self, group_id: str) -> dict | None:
+        """The stored result with ``stale`` (an input changed since it was computed)."""
+        with self._lock:
+            res = self.sites.get(group_id)
+            if res is None:
+                return None
+            now = self._site_hash(self.require(), group_id, res.get("settings") or {})
+            return {**res, "stale": now != res.get("hash"), "missing": now is None}
 
     def working_copy(self) -> tuple[Project, int]:
         """A private copy of the document (for long computations) and its revision."""
@@ -426,6 +466,25 @@ def _save_results(folder: Path, results: dict[str, dict]) -> None:
         tmp = target.with_name(target.name + ".tmp")
         pd.DataFrame(rows).to_parquet(tmp, index=False)
         os.replace(tmp, target)
+
+
+def _save_sites(folder: Path, sites: dict[str, dict]) -> None:
+    target = folder / "sites.json"
+    if not sites:
+        target.unlink(missing_ok=True)
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps(sites), encoding="utf-8")
+    os.replace(tmp, target)
+
+
+def _load_sites(folder: Path) -> dict[str, dict]:
+    try:
+        data = json.loads((folder / "sites.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _load_results(folder: Path) -> dict[str, dict]:

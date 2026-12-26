@@ -56,7 +56,7 @@ export function useServerState(): void {
       if (state === "done") st.notify("ok", "Discovery run finished");
       else if (state === "failed") st.notify("err", "Discovery run failed; see the job bar for details");
     });
-    for (const type of ["project", "project_opened", "project_closed", "project_saved", "project_results"])
+    for (const type of ["project", "project_opened", "project_closed", "project_saved", "project_results", "project_sites"])
       on(type, (d) => useDoc.getState().onEvent(type, (d ?? {}) as { rev?: number }));
     source.onerror = () => {
       hadError = true;

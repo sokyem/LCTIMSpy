@@ -35,6 +35,8 @@ interface DocState {
   results: PrecursorRow[] | null;
   /** Bumped when results change without a revision change (a job merged them). */
   resultsVersion: number;
+  /** Bumped when MS/MS site results are merged (a sites job finished). */
+  sitesVersion: number;
 
   load: () => Promise<void>;
   loadResults: () => Promise<void>;
@@ -87,6 +89,7 @@ export const useDoc = create<DocState>()((set, get) => ({
   open: {},
   results: null,
   resultsVersion: 0,
+  sitesVersion: 0,
 
   load: async () => {
     const seq = ++loadSeq;
@@ -194,6 +197,10 @@ export const useDoc = create<DocState>()((set, get) => ({
   }),
 
   onEvent: (type, data) => {
+    if (type === "project_sites") {
+      set((s) => ({ sitesVersion: s.sitesVersion + 1 }));
+      return;
+    }
     if (type === "project_results") {
       set((s) => ({ resultsVersion: s.resultsVersion + 1 }));
       void get().loadResults();

@@ -7,6 +7,12 @@ export function saveSvg(markup: string, name: string): void {
   saveBlob(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${markup}`], { type: "image/svg+xml" }), name);
 }
 
+/** jsPDF options for a page exactly ``width`` x ``height`` pt. */
+export function pdfPageOptions(width: number, height: number) {
+  const orientation: "landscape" | "portrait" = width >= height ? "landscape" : "portrait";
+  return { orientation, unit: "pt" as const, format: [width, height] };
+}
+
 /** A PDF page the size of the figure (1 px = 1 pt), with text and paths kept as vectors. */
 export async function svgToPdf(markup: string, width: number, height: number): Promise<Blob> {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
@@ -17,7 +23,7 @@ export async function svgToPdf(markup: string, width: number, height: number): P
   holder.appendChild(el);
   document.body.appendChild(holder);
   try {
-    const doc = new jsPDF({ orientation: width >= height ? "landscape" : "portrait", unit: "pt", format: [width, height] });
+    const doc = new jsPDF(pdfPageOptions(width, height));
     await svg2pdf(el, doc, { x: 0, y: 0, width, height });
     return doc.output("blob");
   } finally {

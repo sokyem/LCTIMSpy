@@ -54,6 +54,13 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
             finish_integrate_job(projects, bus, job)
             return
+        if job.kind == "sites":
+            from .routers.isoforms import finish_sites_job
+
+            finish_sites_job(projects, bus, job)
+            return
+        if job.kind == "isoforms":
+            return
         if job.kind in ("discover", "discover-cid"):
             bus.publish("discovery_run", {"job_id": job.id, "state": job.state,
                                           "dataset_id": job.dataset_id,
@@ -105,11 +112,11 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     async def value_error(request: Request, exc: ValueError):
         return JSONResponse(status_code=422, content={"error": "ValueError", "detail": str(exc)})
 
-    from .routers import analysis, datasets, discovery, msms, project, quant, system
+    from .routers import analysis, datasets, discovery, isoforms, msms, project, quant, system
     from .routers import jobs as jobs_router
 
     for router in (system.router, datasets.router, jobs_router.router, analysis.router,
-                   discovery.router, project.router, quant.router, msms.router):
+                   discovery.router, project.router, quant.router, msms.router, isoforms.router):
         app.include_router(router, prefix="/api")
 
     if (STATIC_DIR / "index.html").is_file():
