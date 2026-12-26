@@ -102,6 +102,12 @@ describe("SVG", () => {
   it("sets minus and Greek in the PDF's Symbol font (lowercase family, normal style)", () => {
     expect(pdfSegments("Δ1/K")).toEqual([{ s: "D", symbol: true }, { s: "1/K", symbol: false }]);
     expect(pdfSegments("cm−2 · ×")).toEqual([{ s: "cm", symbol: false }, { s: "-", symbol: true }, { s: "2 · ×", symbol: false }]);
+    // What neither font has becomes a stand-in instead of garbling the line.
+    expect(pdfSegments("RT – min · Ctrl Δ≥⁺ “x” 漢")).toEqual([
+      { s: "RT ", symbol: false }, { s: "-", symbol: true }, { s: " min · Ctrl ", symbol: false },
+      { s: "D\u00b3", symbol: true }, { s: '+ "x" ?', symbol: false },
+    ]);
+    expect(pdfSegments("x").concat(pdfSegments("—…"))).toEqual([{ s: "x", symbol: false }, { s: "-...", symbol: false }]);
     const s: Scene = { width: 100, height: 40, items: [{ t: "text", x: 5, y: 10, runs: [{ s: "cm" }, { s: "−2", sup: true, italic: true }], size: 6 }] };
     const pdf = toSvg(s, "pdf");
     expect(pdf).toContain('<tspan font-size="5" font-family="symbol" font-style="normal" font-weight="normal" dy="-2.28">-</tspan>');
